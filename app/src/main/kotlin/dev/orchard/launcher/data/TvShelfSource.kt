@@ -1,17 +1,133 @@
 package dev.orchard.launcher.data
 
 import android.content.Context
+import android.content.pm.PackageManager
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import dev.orchard.launcher.data.ShelfBuilder.Companion.itemId
+import dev.orchard.launcher.data.ShelfBuilder.Companion.watchedAt
 import dev.orchard.launcher.model.SettingsStore
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfSource
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import java.io.File
 
-class TvShelfSource(private val context: Context, private val scope: CoroutineScope, private val settings: SettingsStore) : ShelfSource {
-    override val shelves: StateFlow<Map<String, ShelfContent>> = MutableStateFlow(emptyMap())
-    override val hasAccess: StateFlow<Boolean> = MutableStateFlow(false)
-    override fun refresh() {}
-    override fun dismiss(item: ShelfItem) {}
+/** Continue Watching and channels of every app, from the database Android TV apps publish to. */
+class TvShelfSource(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    settings: SettingsStore,
+    private val io: CoroutineDispatcher = Dispatchers.IO,
+) : ShelfSource {
+    private val reader = TvListingsReader(context.contentResolver)
+    private val listings = MutableStateFlow(TvListings.None)
+    private val reads = Channel<Unit>(Channel.CONFLATED)
+
+    /** Titles the user hid -> how recently they had been watched then. Other apps' rows are not ours to delete. */
+    private val dismissed = MutableStateFlow<Map<String, Long>>(emptyMap())
+    private val dismissedFile = JsonFile(File(context.filesDir, "dismissed.json"), MapSerializer(String.serializer(), Long.serializer()), scope, io)
+
+    private val state = MutableStateFlow<Map<String, ShelfContent>>(emptyMap())
+    override val shelves: StateFlow<Map<String, ShelfContent>> = state.asStateFlow()
+
+    private val access = MutableStateFlow(checkAccess())
+    override val hasAccess: StateFlow<Boolean> = access.asStateFlow()
+
+    private var observing = false
+    private var settling: Job? = null
+    private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            // Apps write their rows one by one. The timer is not restarted, so a chatty app cannot starve us.
+            if (settling?.isActive == true) return
+            settling = scope.launch {
+                delay(SETTLE_MS)
+                refresh()
+            }
+        }
+    }
+
+    init {
+        scope.launch(io) {
+            dismissedFile.read()?.let { saved -> dismissed.update { saved + it } }
+            for (signal in reads) read()
+        }
+        val choice = settings.settings.map { ShelfChoice(it.showContinueWatching, it.showChannels, it.mutedShelves) }.distinctUntilChanged()
+        scope.launch(io) {
+            combine(listings, dismissed, choice) { listings, dismissed, choice -> ShelfBuilder(choice, dismissed, System.currentTimeMillis()).build(listings) }
+                .collect { next ->
+                    val old = state.value
+                    // Equal content keeps its instance, so an app updating its rows does not redraw the others.
+                    state.value = next.mapValues { (name, content) -> old[name]?.takeIf { it == content } ?: content }
+                }
+        }
+        refresh()
+    }
+
+    override fun refresh() {
+        access.value = checkAccess()
+        observe()
+        reads.trySend(Unit)
+    }
+
+    override fun dismiss(item: ShelfItem) {
+        val now = listings.value
+        val watchedAt = (now.watchNext + now.programs).filter { it.itemId == item.id }.maxOfOrNull { it.watchedAt } ?: return
+        dismissed.update { old ->
+            // Oldest first; forgetting one from hundreds of titles ago at worst shows it again.
+            (old - item.id + (item.id to watchedAt)).entries.toList().takeLast(MAX_DISMISSED).associate { it.key to it.value }
+        }
+        dismissedFile.write(dismissed.value)
+    }
+
+    private fun read() {
+        if (!access.value) {
+            listings.value = TvListings.None
+            return
+        }
+        try {
+            listings.value = reader.read()
+        } catch (e: Exception) {
+            // The provider died or was updated mid-read. What we have is still the best guess.
+            Log.w("Orchard", "Could not read TV listings", e)
+        }
+    }
+
+    private fun checkAccess() = context.checkSelfPermission(READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED
+
+    private fun observe() {
+        if (observing) return
+        try {
+            TvListingsReader.TABLES.forEach { context.contentResolver.registerContentObserver(it, true, observer) }
+            observing = true
+        } catch (_: SecurityException) {
+            // No TV provider on this device, or it is not up yet; the next refresh tries again.
+            context.contentResolver.unregisterContentObserver(observer)
+        }
+    }
+
+    companion object {
+        /** A runtime permission declared by the TV provider, hence missing from the SDK. */
+        const val READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
+
+        private const val SETTLE_MS = 500L
+        private const val MAX_DISMISSED = 300
+    }
 }

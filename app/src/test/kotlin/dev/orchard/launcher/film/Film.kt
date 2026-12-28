@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.HardwareRenderer
 import android.view.View
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.Snapshot
@@ -21,9 +22,12 @@ import dev.orchard.launcher.design.ScreenGrabber
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.ui.shelf.LocalWallClock
+import dev.orchard.launcher.ui.shelf.WallClock
 import java.io.File
 import java.io.OutputStream
 import java.nio.ByteBuffer
+import java.time.LocalTime
 
 /**
  * Drives the real launcher UI on a virtual clock and photographs it, one frame per 1/60 s. What comes out is exactly
@@ -48,7 +52,7 @@ class Film(val rule: AndroidComposeTestRule<*, out ComponentActivity>, val world
             val scope = rememberCoroutineScope()
             launcher = remember { LauncherState(world.services, scope) }
             view = LocalView.current
-            LauncherRoot(launcher, grabber, tier)
+            CompositionLocalProvider(LocalWallClock provides WallClock { LocalTime.of(9, 41) }) { LauncherRoot(launcher, grabber, tier) }
         }
         run(50)
     }
@@ -75,7 +79,7 @@ class Film(val rule: AndroidComposeTestRule<*, out ComponentActivity>, val world
     fun record(name: String) {
         val file = File(dir, "$name.mp4")
         recorder = ProcessBuilder(
-            "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "1920x1080", "-r", "60", "-i", "-",
+            "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "1920x1080", "-r", "60", "-i", "-",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart", file.path,
         ).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.INHERIT).start()
         sink = recorder!!.outputStream.buffered(1 shl 20)
@@ -95,6 +99,7 @@ class Film(val rule: AndroidComposeTestRule<*, out ComponentActivity>, val world
         val buffer = pixels ?: ByteBuffer.allocate(bitmap.byteCount).also { pixels = it }
         buffer.rewind()
         bitmap.copyPixelsToBuffer(buffer)
+        bitmap.recycle()
         out.write(buffer.array())
     }
 
