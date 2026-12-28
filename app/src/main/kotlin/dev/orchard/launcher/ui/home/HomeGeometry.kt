@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import dev.orchard.launcher.design.IconGrid
 import dev.orchard.launcher.design.Tv
+import dev.orchard.launcher.ui.shelf.ShelfMetrics
 
 /**
  * Where things sit on Home, in canvas points with the page scrolled to the top. The page is one column: the Dock's
@@ -13,14 +14,15 @@ import dev.orchard.launcher.design.Tv
 internal class HomeGeometry(val icons: IconGrid) {
     /** The focused icon's name sits inside the pane, so there is more room below the icons than above. */
     val dockHeight: Float = DOCK_PAD_TOP + icons.iconHeight + LABEL_DROP + DOCK_PAD_BOTTOM
-    val dockTop: Float = DOCK_BOTTOM - dockHeight
+    val dockTop: Float = ShelfMetrics.DockTop
+    val dockBottom: Float = dockTop + dockHeight
 
     /**
      * Top of the icons in [row]. While no name is showing in the Dock its icons sit centred in the pane.
      * Without a Dock the grid starts in its place.
      */
     fun iconTop(row: Int, hasDock: Boolean, dockFocused: Boolean = true): Float = when {
-        row > 0 -> (if (hasDock) DOCK_BOTTOM + DOCK_GAP else dockTop + DOCK_PAD_TOP) + (row - 1) * icons.rowPitch
+        row > 0 -> (if (hasDock) GRID_TOP else dockTop + DOCK_PAD_TOP) + (row - 1) * icons.rowPitch
         dockFocused -> dockTop + DOCK_PAD_TOP
         else -> dockTop + (dockHeight - icons.iconHeight) / 2f
     }
@@ -49,10 +51,9 @@ internal class HomeGeometry(val icons: IconGrid) {
         const val PANE_LEFT = 40f
         const val PANE_WIDTH = Tv.CanvasWidth - 2 * PANE_LEFT
         const val PANE_RADIUS = 56f
-        const val DOCK_BOTTOM = 996f
 
-        /** From the pane to the first grid row. */
-        const val DOCK_GAP = 46f
+        /** The first grid row, just peeking in below the Dock at rest whatever the size of the icons. */
+        private const val GRID_TOP = 1036f
 
         /** From an icon's bottom edge to the bottom of its name, as FocusTile places it. */
         const val LABEL_DROP = 58f

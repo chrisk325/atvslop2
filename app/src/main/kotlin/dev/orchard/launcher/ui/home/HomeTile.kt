@@ -32,12 +32,16 @@ import kotlin.math.sin
  * Changing [focused], [pressed] or [lifted] recomposes this tile alone; everything animated is read while drawing.
  */
 @Stable
-internal class HomeTile(val key: String, start: Offset, presence: Float) {
+internal class HomeTile(val key: String, start: Offset, presence: Float, size: Float) {
     var label by mutableStateOf("")
     var isFolder by mutableStateOf(false)
 
     /** Null for a folder until its picture is baked. */
     var image by mutableStateOf<ImageBitmap?>(null)
+
+    /** A folder's previous picture, dissolving into [image] as [swap] goes from 0 to 1. */
+    var outgoing by mutableStateOf<ImageBitmap?>(null)
+    val swap = Animatable(1f)
 
     var focused by mutableStateOf(false)
     var pressed by mutableStateOf(false)
@@ -45,6 +49,12 @@ internal class HomeTile(val key: String, start: Offset, presence: Float) {
 
     /** Held over another tile. Its name would be too small to read. */
     var hovering by mutableStateOf(false)
+
+    /** On its way to another row. It passes below the icons in between. */
+    var crossing by mutableStateOf(false)
+
+    /** On its way into a folder. */
+    var leaving by mutableStateOf(false)
 
     /** An app is hovering over this tile, about to share a folder with it. */
     var wrapped by mutableStateOf(false)
@@ -58,11 +68,11 @@ internal class HomeTile(val key: String, start: Offset, presence: Float) {
     /** 0 = not there, 1 = there. */
     val presence = Animatable(presence)
 
-    /** How far a folder has formed around this tile. */
+    /** How far a folder has formed around this tile: at 1 the folder is there, at 2 the tile is one of its icons. */
     val wrap = Animatable(0f)
 
-    /** How far this tile has shrunk to fit over another one. */
-    val hover = Animatable(0f)
+    /** 1 = as large as any tile. Smaller while hovering over another one, and in or out of a folder. */
+    val size = Animatable(size)
     val motion = TileMotion()
 
     /** Icons that [image] was baked from. */
@@ -80,7 +90,7 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
         width = icons.iconWidth.dp,
         height = icons.iconHeight.dp,
         modifier = Modifier
-            .zIndex(if (tile.lifted) 3f else if (tile.focused) 2f else if (tile.wrapped) 1f else 0f)
+            .zIndex(tile.depth)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 val at = tile.position.value
@@ -88,7 +98,7 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
                 translationY = at.y * density
                 val shown = tile.presence.value
                 alpha = (shown * 1.5f).coerceIn(0f, 1f) * home.inPlace(tile)
-                val s = (0.6f + 0.4f * shown) * (1f - 0.46f * tile.hover.value)
+                val s = tile.size.value * if (tile.leaving) 1f else 0.6f + 0.4f * shown
                 scaleX = s
                 scaleY = s
                 wobble(home, tile)
@@ -99,10 +109,19 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
         lifted = tile.lifted,
         motion = tile.motion,
     ) {
-        if (tile.isFolder) drawFolderGlass(tile.motion.focus.value, baked = tile.image != null)
-        tile.image?.let { drawTile(it) }
+        if (tile.isFolder) drawFolder(tile) else tile.image?.let { drawTile(it) }
     }
 }
+
+private val HomeTile.depth: Float
+    get() = when {
+        leaving -> 4f
+        lifted -> 3f
+        focused -> 2f
+        wrapped -> 1f
+        crossing -> -1f
+        else -> 0f
+    }
 
 /** Edit mode's nervous icons. The amplitude is animated, so they start and settle without a jump. */
 private fun GraphicsLayerScope.wobble(home: HomeState, tile: HomeTile) {
@@ -114,31 +133,54 @@ private fun GraphicsLayerScope.wobble(home: HomeState, tile: HomeTile) {
     translationY += sin(turn * 3.1f + tile.phase * 0.7f) * 1.1f * density * amount
 }
 
-/** The folder that would form if the hovering app were dropped here; the tile itself moves into its first place. */
+/** What dropping the hovering app here would do: a folder forms around an app, a folder makes itself bigger. */
 private fun Modifier.wrap(tile: HomeTile): Modifier = this
     .drawBehind {
-        val grow = 0.94f + 0.14f * tile.wrap.value
+        // Once the tile is on its way into a folder, that folder stands where the outline was.
+        if (tile.isFolder || tile.leaving) return@drawBehind
+        val w = tile.wrap.value.coerceIn(0f, 1f)
+        val grow = 0.94f + (WRAP_SIZE - 0.94f) * w
         val pane = Size(size.width * grow, size.height * grow)
         val at = Offset((size.width - pane.width) / 2f, (size.height - pane.height) / 2f)
         drawRoundRect(
-            Color.White, at, pane, CornerRadius(pane.height * Tv.IconCorner * 1.03f),
-            alpha = 0.3f * tile.wrap.value.coerceIn(0f, 1f),
+            Color.White, at, pane, CornerRadius(pane.height * Tv.IconCorner * FillCorner),
+            alpha = FOLDER_FILL * w,
         )
     }
     .graphicsLayer {
-        val w = if (tile.isFolder) 0f else tile.wrap.value
-        scaleX = 1f - 0.58f * w
-        scaleY = 1f - 0.58f * w
-        translationX = -0.21f * size.width * w
-        translationY = -0.17f * size.height * w
+        val w = tile.wrap.value
+        val formed = w.coerceAtMost(1f)
+        val tucked = (w - 1f).coerceAtLeast(0f)
+        val s = if (tile.isFolder) 1f + (WRAP_SIZE - 1f) * formed else 1f - 0.58f * formed - (0.42f - FolderArt.SCALE) * tucked
+        scaleX = s
+        scaleY = s
+        if (!tile.isFolder) {
+            translationX = (-0.21f * formed + (FirstInFolder.x + 0.21f) * tucked) * size.width
+            translationY = (-0.17f * formed + (FirstInFolder.y + 0.17f) * tucked) * size.height
+        }
     }
 
 /** Folder glass turns solid under focus, which also keeps the shadow below from showing through it. */
-private fun DrawScope.drawFolderGlass(focus: Float, baked: Boolean) {
-    val corner = CornerRadius(size.height * Tv.IconCorner * 1.03f)
-    if (!baked) drawRoundRect(Color.White, cornerRadius = corner, alpha = 0.25f)
-    val f = focus.coerceIn(0f, 1f)
-    if (f > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.7f * f)
+private fun DrawScope.drawFolder(tile: HomeTile) {
+    val corner = CornerRadius(size.height * Tv.IconCorner * FillCorner)
+    val focus = tile.motion.focus.value.coerceIn(0f, 1f)
+    if (focus > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.7f * focus)
+    val shown = if (tile.image == null) 0f else tile.swap.value
+    if (shown < 1f) {
+        val outgoing = tile.outgoing
+        if (outgoing != null) drawTile(outgoing, alpha = 1f - shown)
+        else drawRoundRect(Color.White, cornerRadius = corner, alpha = FOLDER_FILL * (1f - shown))
+    }
+    tile.image?.let { drawTile(it, alpha = shown) }
 }
 
+/** Size of the outline a folder forms with, and of a folder about to take in one more app. */
+internal const val WRAP_SIZE = 1.08f
+
+/** Opacity of a folder's glass before its picture is there. */
+private const val FOLDER_FILL = 0.25f
+
+/** A plain round corner that lies just inside the baked continuous one. */
+private const val FillCorner = 1.03f
 private val FolderFocused = Color(0xFFB9B9C0)
+private val FirstInFolder = FolderArt.offset(0)

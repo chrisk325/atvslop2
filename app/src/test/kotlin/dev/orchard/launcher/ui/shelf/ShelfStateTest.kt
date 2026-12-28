@@ -56,8 +56,10 @@ class ShelfStateTest {
             LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system)
         }
         launcher = LauncherState(services, backgroundScope + TestMonotonicFrameClock(backgroundScope))
-        // Lets Home highlight its first app now instead of in the middle of a test.
-        repeat(3) { Snapshot.sendApplyNotifications(); runCurrent() }
+        runCurrent()
+        // Home shows its first Dock app once it sees the layout; that must not come in the middle of a test.
+        Snapshot.sendApplyNotifications()
+        runCurrent()
         block()
     }
 

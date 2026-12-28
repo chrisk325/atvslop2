@@ -15,6 +15,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
@@ -72,6 +73,8 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** The tile a carried app hovers over, about to share a folder with it. */
     internal var mergeTarget by mutableStateOf<String?>(null)
         private set
+
+    internal fun isFolder(key: String?): Boolean = tiles[key]?.isFolder == true
 
     private val columns by derivedStateOf { launcher.settings.columns }
     internal val icons: IconGrid by derivedStateOf { IconGrid(columns) }
@@ -158,7 +161,10 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
             TvKey.Select -> {
                 press(phase)
                 when (phase) {
-                    KeyPhase.Click -> if (mergeTarget != null) merge() else if (carried != null) drop() else pickUp()
+                    KeyPhase.Click -> if (mergeTarget != null) merge() else if (carried != null) drop() else {
+                        pickUp()
+                        launcher.services.system.playSound(UiSound.Select)
+                    }
                     KeyPhase.LongPress -> if (carried != null) toggleMerge() else openMenu()
                     else -> Unit
                 }
@@ -310,7 +316,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         focus(key)
         awaited = null
         if (key == focusKey) pickUp()
-        launcher.scope.launch { wobble.animateTo(1f, Motion.focusOut()) }
+        launcher.scope.launch { wobble.animateTo(if (launcher.settings.reduceMotion) 0.3f else 1f, Motion.focusOut()) }
         if (clockJob?.isActive == true) return
         clockJob = launcher.scope.launch {
             val start = withFrameNanos { it }
@@ -388,7 +394,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
             tile.wrapped = true
             launcher.scope.launch { tile.wrap.animateTo(1f, Motion.panelIn()) }
         }
-        tiles[carried]?.let { tile -> launcher.scope.launch { tile.hover.animateTo(1f, Motion.reflow()) } }
+        tiles[carried]?.let { tile -> launcher.scope.launch { tile.size.animateTo(HOVER_SIZE, Motion.reflow()) } }
         settle(Motion.reflow())
     }
 
@@ -404,7 +410,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         if (mergeTarget == null) return
         unwrap()
         mergeTarget = null
-        tiles[carried]?.let { tile -> launcher.scope.launch { tile.hover.animateTo(0f, Motion.reflow()) } }
+        tiles[carried]?.let { tile -> launcher.scope.launch { tile.size.animateTo(1f, Motion.reflow()) } }
         settle(Motion.reflow())
     }
 
@@ -446,7 +452,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         shown = next
         repairFocus(before)
 
-        for (node in next.nodes) dress(tiles[node.key] ?: create(node, before), node)
+        for (node in next.nodes) dress(tiles[node.key] ?: create(node, before), node, before)
         for (node in before.nodes) if (node.key !in next) dismiss(node.key)
         // Rows in view must be there at once; stream() brings the others.
         for (tile in tiles.values) if (abs(next.slotOf(tile.key)!!.row - slot.row) <= 1) compose(tile)
@@ -477,21 +483,28 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     private fun create(node: GridNode, before: HomeMap): HomeTile {
         val row = shown.slotOf(node.key)!!.row
-        // An app taken out of a folder comes from there; a folder forms around the app that was in its place.
-        val source = before.folderHolding(node.key) ?: (node as? GridNode.Folder)?.apps?.firstOrNull { it in before }
-        val origin = source?.let { tiles[it] }?.position?.value ?: homeOf(node.key)
-        val presence = when {
-            !arrived -> if (row > ROWS_ON_SCREEN) 1f else 0f
-            source != null && node is GridNode.Folder -> 0.7f
-            else -> 0f
+        val source = before.folderHolding(node.key)
+        val around = (node as? GridNode.Folder)?.apps?.firstOrNull { it in before }
+        val tile = when {
+            // An app taken out of a folder grows out of its place in there.
+            source != null && tiles[source] != null ->
+                HomeTile(node.key, tiles.getValue(source).position.value + insideFolder(node.key, before), presence = 1f, size = FolderArt.SCALE)
+            // A folder takes over from the outline that has already formed around the first of its apps.
+            around != null && tiles[around] != null -> tiles.getValue(around).let {
+                if (it.wrapped) HomeTile(node.key, it.position.value, presence = 1f, size = WRAP_SIZE)
+                else HomeTile(node.key, it.position.value, presence = 0.4f, size = 1f)
+            }
+            else -> HomeTile(node.key, homeOf(node.key), presence = if (!arrived && row > ROWS_ON_SCREEN) 1f else 0f, size = 1f)
         }
-        val tile = HomeTile(node.key, origin, presence)
         tiles[node.key] = tile
-        if (arrived) launcher.scope.launch { tile.presence.animateTo(1f, Motion.panelIn()) }
+        if (arrived) launcher.scope.launch {
+            launch { tile.size.animateTo(1f, Motion.reflow()) }
+            tile.presence.animateTo(1f, Motion.panelIn())
+        }
         return tile
     }
 
-    private fun dress(tile: HomeTile, node: GridNode) {
+    private fun dress(tile: HomeTile, node: GridNode, before: HomeMap) {
         when (node) {
             is GridNode.App -> {
                 val app = launcher.app(node.id) ?: return
@@ -504,15 +517,29 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
                 val icons = node.apps.take(FolderArt.SHOWN).mapNotNull { launcher.app(it)?.art?.tile }
                 if (icons == tile.baked) return
                 tile.baked = icons
-                launcher.scope.launch {
-                    val image = withContext(Dispatchers.Default) { FolderArt.bake(icons) }
-                    if (tile.baked === icons) tile.image = image
-                }
+                launcher.scope.launch { repaint(tile, icons, landing = node.apps.any { it in before }) }
             }
         }
     }
 
-    /** Shrinks a tile away: on the spot, or into the folder that took its app. */
+    /** Dissolves a folder's picture into one of [icons]; apps that are still flying in land on it first. */
+    private suspend fun repaint(tile: HomeTile, icons: List<ImageBitmap>, landing: Boolean) {
+        val image = withContext(Dispatchers.Default) { FolderArt.bake(icons) }
+        if (tile.baked !== icons) return
+        if (!arrived || tile !in composed) {
+            tile.swap.snapTo(1f)
+            tile.image = image
+            return
+        }
+        tile.outgoing = tile.image
+        tile.swap.snapTo(0f)
+        tile.image = image
+        if (landing) delay(LANDING_MS)
+        tile.swap.animateTo(1f, Motion.fade(200))
+        tile.outgoing = null
+    }
+
+    /** Shrinks a tile away: on the spot, or into its place in the folder that took its app. */
     private fun dismiss(key: String) {
         val tile = tiles.remove(key) ?: return
         tile.focused = false
@@ -520,13 +547,26 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         val folder = shown.folderHolding(key)?.let(::homeOf)
         launcher.scope.launch {
             if (folder != null) {
-                val held = tile.hover.value > 0f
-                launch { tile.position.animateTo(if (held) folder + hoverOffset else folder, Motion.reflow()) }
-                if (!tile.wrapped && !held) launch { tile.hover.animateTo(1f, Motion.reflow()) }
+                tile.leaving = true
+                if (tile.wrapped) {
+                    launch { tile.wrap.animateTo(2f, Motion.reflow()) }
+                    launch { tile.position.animateTo(folder, Motion.reflow()) }
+                } else {
+                    launch { tile.size.animateTo(FolderArt.SCALE, Motion.reflow()) }
+                    launch { tile.position.animateTo(folder + insideFolder(key, shown), Motion.reflow()) }
+                }
+                delay(LANDING_MS)
             }
             tile.presence.animateTo(0f, Motion.panelOut())
             composed.remove(tile)
         }
+    }
+
+    /** From a folder's place to that of [appId] in its picture, in points. */
+    private fun insideFolder(appId: String, map: HomeMap): Offset {
+        val apps = map.grid.firstNotNullOfOrNull { node -> (node as? GridNode.Folder)?.apps?.takeIf { appId in it } } ?: return Offset.Zero
+        val at = FolderArt.offset(apps.indexOf(appId))
+        return Offset(at.x * icons.iconWidth, at.y * icons.iconHeight)
     }
 
     /** A hovering app sits a little off centre, so that the one below stays recognisable. */
@@ -542,9 +582,13 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     private fun send(tile: HomeTile, to: Offset, spec: FiniteAnimationSpec<Offset>, snap: Boolean) {
         if (tile.target == to) return
-        tile.target = to
         val jump = snap || tile !in composed
-        launcher.scope.launch { if (jump) tile.position.snapTo(to) else tile.position.animateTo(to, spec) }
+        if (!jump && tile.key != carried && abs(to.y - tile.target.y) > icons.iconHeight / 2f) tile.crossing = true
+        tile.target = to
+        launcher.scope.launch {
+            if (jump) tile.position.snapTo(to) else tile.position.animateTo(to, spec)
+            tile.crossing = false
+        }
     }
 
     private fun compose(tile: HomeTile) {
@@ -569,7 +613,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     internal val pageOffset: Float get() = immersion.value * (Tv.CanvasHeight - geometry.dockTop + 24f) - scroll.value
 
     /** Like [pageOffset], but stands still once the Dock is out of sight, so its glass is not redrawn for nothing. */
-    internal val dockOffset: Float by derivedStateOf { pageOffset.coerceAtLeast(-HomeGeometry.DOCK_BOTTOM) }
+    internal val dockOffset: Float by derivedStateOf { pageOffset.coerceAtLeast(-geometry.dockBottom) }
 
     /** Icons cascade in once Home is first visible. Nothing waits for it. */
     internal suspend fun arrive() {
@@ -582,7 +626,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
             val slot = shown.slotOf(tile.key) ?: continue
             if (slot.row > ROWS_ON_SCREEN) continue
             launcher.scope.launch {
-                delay(slot.row * 90L + slot.column * 32L)
+                if (!launcher.settings.reduceMotion) delay(slot.row * 90L + slot.column * 32L)
                 tile.presence.animateTo(1f, Motion.panelIn())
             }
         }
@@ -611,6 +655,10 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         const val ROWS_AHEAD = 4
         const val ROWS_KEPT = 8
         const val TILES_PER_FRAME = 2
+        const val HOVER_SIZE = 0.54f
+
+        /** After this long an app on its way into a folder is as good as there. */
+        const val LANDING_MS = 170L
         val NeighbourOrder = listOf(TvKey.Right, TvKey.Left, TvKey.Down, TvKey.Up)
     }
 }
