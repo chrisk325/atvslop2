@@ -227,14 +227,14 @@ def peaks(sky, sun, tones, lit, seedy=0, moon=False, snow=False):
         _, y = grid()
         im = ramp(y, [0, 0.35, 0.62, 1], sky)
         if moon:
-            stars(im, rng, 900, 0.6)
+            stars(im, rng, 320, 0.45)
         glow(im, *sun[:2], 0.5, sun[2], 0.7)
         disc(im, sun[0], sun[1], sun[3], sun[4])
         clouds(im, rng, 0.45, 0.12, lit, 0.28)
         for i, (c, haze) in enumerate(tones):
             ridge(im, rng, 0.62 + i * 0.13, 0.30 - i * 0.02, c, haze, 4.6 - i * 0.6, 8, 0.52, lit=lit if i < 2 else None, sharp=1.25 if i < 2 else 1.0)
         if snow:
-            for size, count, power in ((1.1, 900, 0.8), (2.4, 220, 1.6), (5.5, 46, 3.2)):
+            for size, count, power in ((1.1, 90, 0.35), (2.4, 30, 0.5)):
                 layer = np.zeros((H, W))
                 layer[rng.integers(0, H, count), rng.integers(0, W, count)] = 255
                 flakes = np.asarray(Image.fromarray(layer.astype(np.uint8)).filter(ImageFilter.GaussianBlur(size)), float) / 255
