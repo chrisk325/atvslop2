@@ -42,7 +42,7 @@ internal class ShelfBuilder(private val choice: ShelfChoice, private val dismiss
             if (isResume && watchNext.isEmpty()) {
                 if (choice.continueWatching) rows += continueWatching(titles)
             } else if (choice.channels) {
-                val items = titles.filter { !isDismissed(it) }.take(MAX_ITEMS).mapNotNull { item(it, resume = false) }
+                val items = titles.take(MAX_ITEMS).mapNotNull { item(it, resume = false) }
                 rows += ShelfRow("channel:${channel.id}", channel.name ?: "Recommended", ShelfRowKind.Channel, items.distinctIds())
             }
         }
@@ -50,11 +50,14 @@ internal class ShelfBuilder(private val choice: ShelfChoice, private val dismiss
     }
 
     private fun continueWatching(titles: List<ListedTitle>): ShelfRow {
-        val items = titles.filter { !isDismissed(it) }.take(MAX_ITEMS).mapNotNull { item(it, resume = true) }
+        val items = titles.filter { !isDismissed(it) }
+            // Some apps leave the episode just finished next to the one that follows; only the latest counts.
+            .distinctBy { if (it.type == PreviewPrograms.TYPE_TV_EPISODE) it.resumeKey else it.itemId }
+            .take(MAX_ITEMS).mapNotNull { item(it, resume = true) }
         return ShelfRow("continue", "Continue Watching", ShelfRowKind.ContinueWatching, items.distinctIds())
     }
 
-    private fun isDismissed(title: ListedTitle) = dismissed[title.itemId]?.let { title.watchedAt <= it } == true
+    private fun isDismissed(title: ListedTitle) = dismissed[title.resumeKey]?.let { title.watchedAt <= it } == true
 
     private fun List<ShelfItem>.distinctIds() = distinctBy { it.id }
 
@@ -104,6 +107,12 @@ internal class ShelfBuilder(private val choice: ShelfChoice, private val dismiss
         /** Stable across updates of the row, and across the app deleting and re-inserting it. */
         val ListedTitle.itemId: String
             get() = "$packageName/${providerId ?: contentId ?: intentUri ?: identities.last()}"
+
+        /**
+         * What "Remove from Continue Watching" removes: a film, or a series whatever its next episode is. By name, since
+         * the same title has different ids in Watch Next and in a channel.
+         */
+        val ListedTitle.resumeKey: String get() = if (title == null) itemId else "$packageName|${title.lowercase(Locale.ROOT)}"
 
         /** Grows when the title is watched again, which brings a dismissed one back. */
         val ListedTitle.watchedAt: Long get() = if (lastEngagement > 0L) lastEngagement else position

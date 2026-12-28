@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import dev.orchard.launcher.data.ShelfBuilder.Companion.itemId
+import dev.orchard.launcher.data.ShelfBuilder.Companion.resumeKey
 import dev.orchard.launcher.data.ShelfBuilder.Companion.watchedAt
 import dev.orchard.launcher.model.SettingsStore
 import dev.orchard.launcher.model.ShelfContent
@@ -88,11 +89,12 @@ class TvShelfSource(
     }
 
     override fun dismiss(item: ShelfItem) {
-        val now = listings.value
-        val watchedAt = (now.watchNext + now.programs).filter { it.itemId == item.id }.maxOfOrNull { it.watchedAt } ?: return
+        val titles = listings.value.run { watchNext + programs }
+        val key = titles.firstOrNull { it.itemId == item.id }?.resumeKey ?: return
+        val watchedAt = titles.filter { it.resumeKey == key }.maxOf { it.watchedAt }
         dismissed.update { old ->
             // Oldest first; forgetting one from hundreds of titles ago at worst shows it again.
-            (old - item.id + (item.id to watchedAt)).entries.toList().takeLast(MAX_DISMISSED).associate { it.key to it.value }
+            (old - key + (key to watchedAt)).entries.toList().takeLast(MAX_DISMISSED).associate { it.key to it.value }
         }
         dismissedFile.write(dismissed.value)
     }

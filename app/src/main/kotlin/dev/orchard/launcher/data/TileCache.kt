@@ -14,11 +14,21 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
-/** Baked tiles and labels on disk, so a warm start neither opens APKs nor paints icons. Thread-safe. */
+/** The app list with its baked tiles on disk, so a warm start neither opens APKs nor paints icons. Thread-safe. */
 internal class TileCache(private val dir: File) {
     /** [stamp] changes whenever the app's icon or label might have. */
     @Serializable
-    class Entry(val stamp: String, val label: String, val file: String, val accent: Int, val deep: Int)
+    class Entry(
+        val stamp: String,
+        val label: String,
+        val packageName: String,
+        val isTv: Boolean,
+        val removable: Boolean,
+        val installedAt: Long,
+        val file: String,
+        val accent: Int,
+        val deep: Int,
+    )
 
     @Serializable
     private class Index(val baker: String, val entries: Map<String, Entry>)
@@ -38,6 +48,9 @@ internal class TileCache(private val dir: File) {
         if (index?.baker == baker) entries.putAll(index.entries)
     }
 
+    /** The apps as they were last seen, by id. */
+    fun all(): Map<String, Entry> = entries.toMap()
+
     fun find(id: String, stamp: String): Entry? = entries[id]?.takeIf { it.stamp == stamp }
 
     fun load(entry: Entry): TileArt? {
@@ -48,11 +61,12 @@ internal class TileCache(private val dir: File) {
         return TileArt(bitmap.asImageBitmap(), Color(entry.accent), Color(entry.deep))
     }
 
-    fun save(id: String, stamp: String, label: String, tile: Bitmap, accent: Int, deep: Int) {
+    /** Stores [tile] and describes it with [entry], which gets the name of its file. */
+    fun save(id: String, stamp: String, tile: Bitmap, entry: (file: String) -> Entry) {
         val file = File(dir, "${Integer.toHexString(id.hashCode())}-${Integer.toHexString(stamp.hashCode())}.png")
         try {
             file.outputStream().use { tile.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            entries[id] = Entry(stamp, label, file.name, accent, deep)
+            entries[id] = entry(file.name)
             dirty = true
         } catch (e: Exception) {
             Log.w("Orchard", "Could not cache a tile", e)
@@ -78,6 +92,6 @@ internal class TileCache(private val dir: File) {
 
     private companion object {
         /** Raise when tiles are painted differently. */
-        const val BAKER_VERSION = 1
+        const val BAKER_VERSION = 2
     }
 }

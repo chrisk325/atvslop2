@@ -283,6 +283,25 @@ class TvShelfSourceTest {
         eventually("back") { restarted.rows(NUVIO).single().items.map { it.title } == listOf("Northlight", "Red Mesa") }
     }
 
+    @Test fun `a series appears once, and removing it removes every episode of it`() {
+        nuvioWatchNext(northlight)
+        nuvioWatchNext(Progress("tt1", "Northlight", 2, 3, "Whiteout", position = 2_700_000, duration = 2_880_000, watched = 2_000))
+        nuvioWatchNext(redMesa)
+        val source = start()
+        eventually("shelf") { source.shelves.value.isNotEmpty() }
+        assertEquals(listOf(null, "S2 E4 · The Crossing"), source.rows(NUVIO).single().items.map { if (it.title == "Northlight") it.subtitle else null })
+        source.dismiss(source.item("Northlight"))
+        eventually("gone") { source.rows(NUVIO).single().items.map { it.title } == listOf("Red Mesa") }
+
+        // The next episode of a series nobody has watched since stays away as well; watching any brings it back.
+        val id = nuvioWatchNext(Progress("tt1", "Northlight", 2, 5, "Thaw", watched = 3_000))
+        change(WatchNextPrograms.CONTENT_URI) {}
+        settle()
+        assertEquals(1, source.rows(NUVIO).single().items.size)
+        change(WatchNextPrograms.CONTENT_URI) { provider.tables.getValue("watch_next_program").first { it.getAsLong("_id") == id }.put("last_engagement_time_utc_millis", 8_000L) }
+        eventually("back") { source.rows(NUVIO).single().items.first().subtitle == "Next · S2 E5 · Thaw" }
+    }
+
     @Test fun `bursts of changes are read once and leave other apps' shelves alone`() {
         nuvioWatchNext(northlight)
         youtube("Recommended", 1, "Alps" to 5L)
