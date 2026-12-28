@@ -1,5 +1,6 @@
 package dev.orchard.launcher.data
 
+import android.app.ActivityManager
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
@@ -60,7 +61,8 @@ class CoilArtworkLoader(
             .build()
     }
 
-    private val thumbnails = object : LruCache<String, ImageBitmap>(THUMBNAIL_BYTES) {
+    private val budget = if (context.getSystemService(ActivityManager::class.java).isLowRamDevice) THUMBNAIL_BYTES / 2 else THUMBNAIL_BYTES
+    private val thumbnails = object : LruCache<String, ImageBitmap>(budget) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val scenes = LruCache<String, SceneArt>(SCENES)
@@ -76,10 +78,10 @@ class CoilArtworkLoader(
     init {
         context.registerComponentCallbacks(object : ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
-                // An app is in front and wants the memory; keep just enough for a smooth return.
-                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-                    thumbnails.trimToSize(THUMBNAIL_BYTES / 3)
-                    scenes.trimToSize(1)
+                when {
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND -> trim(budget / 6, 1)
+                    // An app is in front (or memory is short); keep what the first screen needs on return.
+                    level >= @Suppress("DEPRECATION") ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> trim(budget / 2, 2)
                 }
             }
 
@@ -88,6 +90,11 @@ class CoilArtworkLoader(
             @Deprecated("Deprecated in Java")
             override fun onLowMemory() = onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         })
+    }
+
+    private fun trim(bytes: Int, sceneCount: Int) {
+        thumbnails.trimToSize(bytes)
+        scenes.trimToSize(sceneCount)
     }
 
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbnails[thumbnailKey(uri, width, height)]

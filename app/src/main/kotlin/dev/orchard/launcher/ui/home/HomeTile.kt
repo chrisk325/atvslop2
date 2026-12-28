@@ -87,7 +87,7 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
                 translationX = at.x * density
                 translationY = at.y * density
                 val shown = tile.presence.value
-                alpha = (shown * 1.5f).coerceIn(0f, 1f)
+                alpha = (shown * 1.5f).coerceIn(0f, 1f) * home.inPlace(tile)
                 val s = (0.6f + 0.4f * shown) * (1f - 0.46f * tile.hover.value)
                 scaleX = s
                 scaleY = s

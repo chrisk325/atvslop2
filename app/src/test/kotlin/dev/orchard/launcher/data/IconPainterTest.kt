@@ -15,6 +15,7 @@ import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.ColorUtils
+import dev.orchard.launcher.R
 import dev.orchard.launcher.design.Hardware
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.fake.FakeArt
@@ -71,7 +72,7 @@ class IconPainterTest {
 
     // endregion
 
-    private fun bake(banner: Drawable? = null, icon: Drawable? = null): TileArt = TileBaker.bake { IconPainter.paint(it, banner, icon) }
+    private fun bake(banner: Drawable? = null, icon: Drawable? = null): TileArt = TileBaker.bake { IconPainter.paint(it, banner ?: icon!!) }
 
     private fun TileArt.at(x: Float, y: Float): Int = tile.asAndroidBitmap().getPixel((x * (TileBaker.WIDTH - 1)).toInt(), (y * (TileBaker.HEIGHT - 1)).toInt())
 
@@ -137,7 +138,7 @@ class IconPainterTest {
             bake(banner), bake(roundedBanner), bake(wordmark), bake(stripe),
             bake(icon = adaptiveGlyph), bake(icon = adaptiveGradient), bake(icon = adaptiveFullBleed), bake(icon = plate),
             bake(icon = square), bake(icon = freeform), bake(icon = darkGlyph), bake(icon = picture),
-            bake(banner = plate), bake(), TileBaker.bake { IconPainter.paintSettings(it) },
+            bake(banner = plate), TileBaker.bake { IconPainter.paintLetter(it, "écran", "tv.ecran".hashCode(), resources.getFont(R.font.inter_variable)) }, TileBaker.bake { IconPainter.paintSettings(it) },
         )
         val sheet = Bitmap.createBitmap(4 * 440 + 40, (tiles.size + 3) / 4 * 290 + 40, Bitmap.Config.ARGB_8888)
         Canvas(sheet).apply {
