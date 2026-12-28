@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Orchard</string>
+    <string name="home_service_name">Orchard Home Button</string>
+    <string name="home_service_summary">Makes the Home button open Orchard</string>
+    <string name="home_service_description">Orchard uses this to open when you press the Home button, to open the App Switcher when you press it twice, and to open Control Center when you hold it. It can see which app is in front and when the Home button is pressed. It cannot read what is on your screen or what you type.</string>
+    <string name="now_playing_service_name">Orchard Now Playing</string>
 </resources>

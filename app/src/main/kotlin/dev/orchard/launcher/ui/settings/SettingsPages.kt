@@ -1,0 +1,476 @@
+package dev.orchard.launcher.ui.settings
+
+import dev.orchard.launcher.BuildConfig
+import dev.orchard.launcher.BuiltIn
+import dev.orchard.launcher.design.GlassTier
+import dev.orchard.launcher.model.GlassQuality
+import dev.orchard.launcher.ui.settings.SettingsAction.Open
+import dev.orchard.launcher.ui.settings.SettingsAction.Toggle
+import java.util.Locale
+
+/** What each Settings screen says and offers, given the current [SettingsFacts]. */
+object SettingsPages {
+    private const val PACKAGE = BuildConfig.APPLICATION_ID
+    const val GRANT_TITLES = "adb shell pm grant $PACKAGE android.permission.READ_TV_LISTINGS"
+    const val SET_HOME = "adb shell cmd package set-home-activity $PACKAGE/.MainActivity"
+    const val ALLOW_RESTRICTED = "adb shell appops set $PACKAGE ACCESS_RESTRICTED_SETTINGS allow"
+    private const val HOW_TO_ADB = "Turn on network debugging in Android's Developer Options, connect from a computer on the same network, then run this command."
+
+    fun build(id: PageId, facts: SettingsFacts): SettingsPage = when (id) {
+        PageId.Root -> root(facts)
+        PageId.HomeScreen -> homeScreen(facts)
+        PageId.TopRow -> topRow(facts)
+        PageId.IconSize -> iconSize(facts)
+        PageId.HiddenApps -> hiddenApps(facts)
+        PageId.ResetLayout -> resetLayout()
+        PageId.ContinueWatching -> continueWatching(facts)
+        PageId.Appearance -> appearance(facts)
+        PageId.Wallpaper -> wallpaper(facts)
+        PageId.DefaultLauncher -> defaultLauncher(facts)
+        PageId.Remote -> remote()
+        PageId.ScreenSaver -> screenSaver(facts)
+        PageId.Performance -> performance(facts)
+        PageId.GlassQuality -> glassQuality(facts)
+        PageId.About -> about(facts)
+    }
+
+    private fun onOff(on: Boolean) = if (on) "On" else "Off"
+
+    private fun toggle(facts: SettingsFacts, flag: Flag, title: String, art: Art, detail: String) =
+        SettingsRow(flag.name, title, art, detail, value = onOff(flag.get(facts.settings)), action = Toggle(flag))
+
+    private fun root(facts: SettingsFacts) = SettingsPage(
+        title = "Settings",
+        sections = listOf(
+            SettingsSection(listOf(
+                SettingsRow(
+                    "home", "Home Screen", Art.Plate(Glyph.Dock, PlateColor.Blue),
+                    "Choose the apps in the top row, change their order and size, and hide the ones you don't use.",
+                    action = Open(PageId.HomeScreen),
+                ),
+                SettingsRow(
+                    "watching", "Continue Watching", Art.Plate(Glyph.PlayCard, PlateColor.Orange),
+                    "Highlight an app in the top row to pick up right where you left off, without opening it first.",
+                    action = Open(PageId.ContinueWatching),
+                ),
+                SettingsRow(
+                    "appearance", "Appearance", Art.Plate(Glyph.Appearance, PlateColor.Teal),
+                    "Pick a wallpaper and decide how Orchard looks, moves and sounds.",
+                    action = Open(PageId.Appearance),
+                ),
+            )),
+            SettingsSection(listOf(
+                SettingsRow(
+                    "default", "Default Launcher", Art.Plate(Glyph.HouseCheck, PlateColor.Green),
+                    "Make Orchard the first thing you see when your TV turns on and whenever you press the Home button.",
+                    value = if (facts.isDefault) "Orchard" else "Off", action = Open(PageId.DefaultLauncher),
+                ),
+                SettingsRow(
+                    "remote", "Remotes and Buttons", Art.Plate(Glyph.Remote, PlateColor.Graphite),
+                    "Learn the shortcuts that get you around faster.",
+                    action = Open(PageId.Remote),
+                ),
+                SettingsRow(
+                    "saver", "Screen Saver", Art.Plate(Glyph.Moon, PlateColor.Night),
+                    "Show slowly moving scenes while your TV is idle.",
+                    value = minutes(facts.settings.screensaverMinutes, short = true), action = Open(PageId.ScreenSaver),
+                ),
+                SettingsRow(
+                    "performance", "Performance", Art.Plate(Glyph.Gauge, PlateColor.Pink),
+                    "Balance how rich the glass looks against how much work it is for your TV.",
+                    action = Open(PageId.Performance),
+                ),
+            )),
+            SettingsSection(listOf(
+                SettingsRow(
+                    "android", "Android Settings", Art.Plate(Glyph.Gear, PlateColor.Graphite),
+                    "Network, picture, sound, accounts and everything else your TV keeps in Android's own settings.",
+                    action = SettingsAction.AndroidSettings,
+                ),
+                SettingsRow(
+                    "about", "About", Art.Plate(Glyph.Info, PlateColor.Blue),
+                    "The version of Orchard, details about this TV, and licenses.",
+                    action = Open(PageId.About),
+                ),
+            )),
+        ),
+    )
+
+    private fun homeScreen(facts: SettingsFacts): SettingsPage {
+        val hidden = facts.layout.hidden.size
+        return SettingsPage(
+            title = "Home Screen",
+            sections = listOf(
+                SettingsSection(listOf(
+                    SettingsRow(
+                        "toprow", "Top Row Apps", Art.Plate(Glyph.Dock, PlateColor.Blue),
+                        "Choose up to ${facts.settings.columns} apps for the top row and put them in order. Highlighting one shows what you can watch in it.",
+                        value = "${facts.layout.dock.size} of ${facts.settings.columns}", action = Open(PageId.TopRow),
+                    ),
+                    SettingsRow(
+                        "order", "App Order", Art.Plate(Glyph.Arrange, PlateColor.Indigo),
+                        "Go to the Home Screen with your apps ready to move. Pick one up with Select, move it with the arrows, and press Back when you're done.",
+                        action = SettingsAction.ArrangeApps,
+                    ),
+                    SettingsRow(
+                        "size", "Icon Size", Art.Home(facts.settings.columns),
+                        "Fit five large icons or six standard ones in each row.",
+                        value = if (facts.settings.columns >= 6) "Standard" else "Large", action = Open(PageId.IconSize),
+                    ),
+                    SettingsRow(
+                        "hidden", "Hidden Apps", Art.Plate(Glyph.Hidden, PlateColor.Graphite),
+                        "Keep apps you rarely use off the Home Screen. They stay installed.",
+                        value = if (hidden == 0) "None" else "$hidden", action = Open(PageId.HiddenApps),
+                    ),
+                )),
+                SettingsSection(listOf(
+                    SettingsRow(
+                        "reset", "Reset Home Screen Layout", Art.Plate(Glyph.Reset, PlateColor.Red),
+                        "Put every app back where it was when you first opened Orchard.",
+                        action = Open(PageId.ResetLayout),
+                    ),
+                )),
+            ),
+        )
+    }
+
+    private fun topRow(facts: SettingsFacts): SettingsPage {
+        val full = facts.layout.dock.size >= facts.settings.columns
+        val rows = facts.apps.filter { it.id !in facts.layout.hidden }.map { app ->
+            val inDock = app.id in facts.layout.dock
+            SettingsRow(
+                app.id, app.label, Art.App(app.id),
+                detail = when {
+                    inDock -> "In the top row. Press Select to move it back among your other apps."
+                    full -> "The top row holds ${facts.settings.columns} apps and is full. Take one out to make room for ${app.label}."
+                    else -> "Press Select to add ${app.label} to the top row."
+                },
+                checked = inDock, action = SettingsAction.ToggleDock(app.id),
+            )
+        }
+        return SettingsPage("Top Row Apps", listOf(SettingsSection(rows)))
+    }
+
+    private fun iconSize(facts: SettingsFacts): SettingsPage {
+        fun option(columns: Int, title: String, detail: String) = SettingsRow(
+            "$columns", title, Art.Home(columns), detail, checked = facts.settings.columns == columns, action = SettingsAction.Columns(columns),
+        )
+        return SettingsPage(
+            title = "Icon Size",
+            sections = listOf(SettingsSection(listOf(
+                option(5, "Large", "Five icons in each row, and five apps in the top row."),
+                option(6, "Standard", "Six smaller icons in each row, and six apps in the top row."),
+            ))),
+            start = "${facts.settings.columns}",
+        )
+    }
+
+    private fun hiddenApps(facts: SettingsFacts) = SettingsPage(
+        title = "Hidden Apps",
+        sections = listOf(SettingsSection(
+            // Hiding Settings could leave no way back to this very list.
+            facts.apps.filter { it.id != BuiltIn.Settings }.map { app ->
+                val hidden = app.id in facts.layout.hidden
+                SettingsRow(
+                    app.id, app.label, Art.App(app.id),
+                    if (hidden) "Hidden. Press Select to put it back at the end of your Home Screen." else "Press Select to take ${app.label} off the Home Screen. It stays installed.",
+                    value = if (hidden) "Hidden" else "Shown", action = SettingsAction.ToggleHidden(app.id),
+                )
+            }
+        )),
+    )
+
+    private fun resetLayout(): SettingsPage {
+        val art = Art.Plate(Glyph.Reset, PlateColor.Red)
+        return SettingsPage(
+            title = "Reset Home Screen Layout",
+            sections = listOf(SettingsSection(listOf(
+                SettingsRow(
+                    "confirm", "Reset Layout", art,
+                    "Folders are taken apart, hidden apps come back, and every app returns to where it was at first. Nothing is deleted.",
+                    action = SettingsAction.ResetLayout, destructive = true,
+                ),
+                SettingsRow("cancel", "Cancel", art, "Leave the Home Screen as it is.", action = SettingsAction.GoBack),
+            ))),
+            start = "cancel",
+        )
+    }
+
+    private fun continueWatching(facts: SettingsFacts): SettingsPage {
+        val names = facts.apps.associate { it.packageName to it }
+        val publishers = (facts.publishers + facts.settings.mutedShelves).mapNotNull(names::get).sortedBy { it.label.lowercase() }
+        val access = SettingsRow(
+            "access", if (facts.titlesAllowed) "Access to Titles" else "Allow Access", Art.Plate(Glyph.Shield, PlateColor.Green),
+            if (facts.titlesAllowed) "Orchard can read the titles that your apps share with this TV. They never leave this device."
+            else "Your apps share what you are watching with this TV. Android keeps that private until you allow Orchard to read it.",
+            value = if (facts.titlesAllowed) "Allowed" else "Off",
+            action = SettingsAction.AllowTitles.takeUnless { facts.titlesAllowed },
+        )
+        val sections = mutableListOf(
+            SettingsSection(listOf(access)),
+            SettingsSection(listOf(
+                toggle(
+                    facts, Flag.ContinueWatching, "Continue Watching", Art.Plate(Glyph.PlayCard, PlateColor.Orange),
+                    "Show the films and episodes you have started above the app they belong to.",
+                ),
+                toggle(
+                    facts, Flag.OtherTitles, "Other Titles", Art.Plate(Glyph.Rows, PlateColor.Indigo),
+                    "Also show the rows an app publishes itself, such as recommendations and trending videos.",
+                ),
+            )),
+        )
+        if (publishers.isNotEmpty()) sections += SettingsSection(
+            publishers.map { app ->
+                val shown = app.packageName !in facts.settings.mutedShelves
+                SettingsRow(
+                    app.packageName, app.label, Art.App(app.id),
+                    if (shown) "Titles from ${app.label} appear when you highlight it in the top row." else "${app.label} shows no titles in the top row.",
+                    value = onOff(shown), action = SettingsAction.ToggleTitles(app.packageName),
+                )
+            },
+            header = "Apps That Share Titles",
+        )
+        if (!facts.titlesAllowed) sections += SettingsSection(
+            listOf(SettingsRow(
+                "adb", "Allow from a Computer", Art.Command(GRANT_TITLES),
+                "Some TVs never show the question. $HOW_TO_ADB",
+            )),
+            header = "If Nothing Happens",
+        )
+        return SettingsPage("Continue Watching", sections)
+    }
+
+    private fun appearance(facts: SettingsFacts): SettingsPage {
+        val wallpaper = facts.wallpapers.firstOrNull { it.id == facts.settings.wallpaper }
+        return SettingsPage(
+            title = "Appearance",
+            sections = listOf(
+                SettingsSection(listOf(
+                    SettingsRow(
+                        "wallpaper", "Wallpaper", Art.Picture(facts.settings.wallpaper),
+                        "The picture behind your apps, and behind apps that share no artwork.",
+                        value = wallpaper?.name, action = Open(PageId.Wallpaper),
+                    ),
+                    toggle(
+                        facts, Flag.MatchArtwork, "Match Artwork to App", Art.Plate(Glyph.Match, PlateColor.Teal),
+                        "Fill the screen with artwork from the app you highlight in the top row. When off, your wallpaper always stays.",
+                    ),
+                )),
+                SettingsSection(listOf(
+                    toggle(
+                        facts, Flag.Clock, "Clock", Art.Plate(Glyph.Clock, PlateColor.Blue),
+                        "Show the time in the corner of the Home Screen.",
+                    ),
+                    toggle(
+                        facts, Flag.Clock24, "24-Hour Time", Art.Plate(Glyph.Clock24, PlateColor.Blue),
+                        "Show 21:41 instead of 9:41.",
+                    ),
+                )),
+                SettingsSection(listOf(
+                    toggle(
+                        facts, Flag.IconParallax, "Icon Parallax", Art.Plate(Glyph.Tilt, PlateColor.Indigo),
+                        "Let icons tilt towards where you came from, with light moving across them.",
+                    ),
+                    toggle(
+                        facts, Flag.ReduceMotion, "Reduce Motion", Art.Plate(Glyph.Motion, PlateColor.Graphite),
+                        "Replace zooms and tilts with simple fades.",
+                    ),
+                    toggle(
+                        facts, Flag.NavigationSounds, "Navigation Sounds", Art.Plate(Glyph.Speaker, PlateColor.Pink),
+                        "Play a soft click as you move around.",
+                    ),
+                )),
+            ),
+        )
+    }
+
+    private fun wallpaper(facts: SettingsFacts) = SettingsPage(
+        title = "Wallpaper",
+        sections = listOf(SettingsSection(facts.wallpapers.map {
+            SettingsRow(
+                it.id, it.name, Art.Picture(it.id), "", checked = it.id == facts.settings.wallpaper, action = SettingsAction.Background(it.id),
+            )
+        })),
+        start = facts.settings.wallpaper,
+    )
+
+    private fun defaultLauncher(facts: SettingsFacts): SettingsPage {
+        val takeover = facts.homeServiceOn && facts.settings.homeButtonOverride
+        val sections = mutableListOf(
+            SettingsSection(listOf(
+                SettingsRow(
+                    "set", if (facts.isDefault) "Home Screen" else "Set as Default", Art.Plate(Glyph.HouseCheck, PlateColor.Green),
+                    if (facts.isDefault) "Orchard is this TV's Home Screen. Press Select to choose another one in Android's settings."
+                    else "Android asks which app should be your Home Screen. Choose Orchard, then Always if you are given the choice.",
+                    value = if (facts.isDefault) "Orchard" else null, action = SettingsAction.SetAsDefault,
+                ),
+                SettingsRow(
+                    "takeover", "Home Button Takeover", Art.Plate(Glyph.HomeButton, PlateColor.Indigo),
+                    when {
+                        !facts.homeServiceOn -> "For TVs that won't let go of their own Home Screen. Turn on Orchard Home Button in Android's Accessibility settings. " +
+                            "It only sees which app is open and the Home button, never what's on your screen."
+                        takeover -> "The Home button always brings you here. Press it twice for the App Switcher, or hold it for Control Center."
+                        else -> "The Home button does whatever your TV decides."
+                    },
+                    value = onOff(takeover), action = SettingsAction.HomeTakeover,
+                ),
+            )),
+        )
+        if (!facts.isDefault || !facts.homeServiceOn) sections += SettingsSection(
+            listOfNotNull(
+                SettingsRow(
+                    "adb-home", "Set Default from a Computer", Art.Command(SET_HOME), HOW_TO_ADB,
+                ).takeUnless { facts.isDefault },
+                SettingsRow(
+                    "adb-restricted", "Allow Restricted Settings", Art.Command(ALLOW_RESTRICTED),
+                    "If Android says that a setting is restricted for your security, run this command from a computer, then try again.",
+                ).takeUnless { facts.homeServiceOn },
+                SettingsRow(
+                    "appinfo", "Orchard in App Info", Art.Plate(Glyph.Gear, PlateColor.Graphite),
+                    "Permissions and defaults that Android keeps for Orchard.", action = SettingsAction.OwnAppInfo,
+                ),
+            ),
+            header = "If Your TV Doesn't Allow It",
+        )
+        return SettingsPage("Default Launcher", sections)
+    }
+
+    private fun remote(): SettingsPage {
+        fun tip(title: String, how: String, button: RemoteButton, gesture: Gesture, detail: String) =
+            SettingsRow(title, title, Art.Remote(button, gesture), detail, value = how)
+        return SettingsPage(
+            title = "Remotes and Buttons",
+            sections = listOf(
+                SettingsSection(listOf(
+                    tip("App Menu", "Hold Select", RemoteButton.Select, Gesture.Hold, "Hold Select on an app to move it, put it in a folder, hide it or delete it."),
+                    tip("Titles", "Up", RemoteButton.Up, Gesture.Press, "In the top row, press Up to reach what the highlighted app has for you."),
+                    tip("Back to Top", "Home", RemoteButton.Home, Gesture.Press, "From anywhere on the Home Screen, Home brings you back to the first app."),
+                )),
+                SettingsSection(listOf(
+                    tip("App Switcher", "Home Twice", RemoteButton.Home, Gesture.DoublePress, "Press Home twice to see the apps you used last, and press Up to close one."),
+                    tip("App Switcher", "Play/Pause", RemoteButton.PlayPause, Gesture.Press, "On the Home Screen, Play/Pause opens the App Switcher when nothing is playing.").copy(id = "switcher-play"),
+                    tip("Control Center", "Hold Back", RemoteButton.Back, Gesture.Hold, "Hold Back on the Home Screen for sleep, Wi-Fi, sound and more."),
+                    tip("Control Center", "Menu", RemoteButton.Menu, Gesture.Press, "If your remote has a Menu button, one press opens Control Center.").copy(id = "center-menu"),
+                )),
+            ),
+        )
+    }
+
+    val screensaverChoices = listOf(0, 2, 5, 10, 15, 30)
+
+    private fun minutes(count: Int, short: Boolean = false) = if (count == 0) "Never" else if (short) "$count min" else "$count Minutes"
+
+    private fun screenSaver(facts: SettingsFacts): SettingsPage {
+        val moon = Art.Plate(Glyph.Moon, PlateColor.Night)
+        return SettingsPage(
+            title = "Screen Saver",
+            sections = listOf(
+                SettingsSection(
+                    screensaverChoices.map {
+                        SettingsRow(
+                            "$it", minutes(it), moon,
+                            if (it == 0) "The Home Screen stays on until your TV turns itself off." else "Scenes appear when the Home Screen has been idle for $it minutes.",
+                            checked = facts.settings.screensaverMinutes == it, action = SettingsAction.ScreensaverAfter(it),
+                        )
+                    },
+                    header = "Start After",
+                ),
+                SettingsSection(listOf(
+                    SettingsRow(
+                        "preview", "Preview", Art.Plate(Glyph.Play, PlateColor.Night), "See it now. Any button brings you back.",
+                        action = SettingsAction.PreviewScreensaver,
+                    ),
+                )),
+            ),
+            start = "${facts.settings.screensaverMinutes}",
+        )
+    }
+
+    private fun name(tier: GlassTier) = tier.name
+
+    private fun performance(facts: SettingsFacts) = SettingsPage(
+        title = "Performance",
+        sections = listOf(
+            SettingsSection(listOf(
+                SettingsRow(
+                    "glass", "Glass Quality", Art.Glass(facts.settings.glass),
+                    "How panels bend and blur what is behind them.",
+                    value = facts.settings.glass.name, action = Open(PageId.GlassQuality),
+                ),
+                SettingsRow(
+                    "tier", "Glass in Use", Art.Glass(facts.settings.glass),
+                    if (facts.settings.glass == GlassQuality.Auto) "Orchard measures how smoothly this TV animates and picks the richest glass that keeps up."
+                    else "You chose this one yourself. Set Glass Quality to Auto to let Orchard decide.",
+                    value = name(facts.glassInUse),
+                ),
+            )),
+            SettingsSection(listOf(
+                SettingsRow(
+                    "memory", "Memory", Art.Memory(facts.usedMb, facts.totalMb),
+                    "What Android and your apps are using right now. Android closes apps on its own when it needs room.",
+                    value = "${gigabytes(facts.usedMb)} of ${gigabytes(facts.totalMb)}",
+                ),
+                SettingsRow(
+                    "free", "Free Up Memory", Art.Memory(facts.usedMb, facts.totalMb),
+                    "Stop apps that are only waiting in the background. Anything that is playing keeps playing.",
+                    value = facts.freedMb?.let { if (it > 0) "$it MB Freed" else "Nothing to Free" }, action = SettingsAction.FreeMemory,
+                ),
+            )),
+        ),
+    )
+
+    fun gigabytes(mb: Int): String = String.format(Locale.US, "%.1f GB", mb / 1024f)
+
+    private fun glassQuality(facts: SettingsFacts): SettingsPage {
+        fun option(quality: GlassQuality, detail: String) = SettingsRow(
+            quality.name, quality.name, Art.Glass(quality), detail, checked = facts.settings.glass == quality, action = SettingsAction.Glass(quality),
+        )
+        return SettingsPage(
+            title = "Glass Quality",
+            sections = listOf(SettingsSection(listOf(
+                option(GlassQuality.Auto, "Orchard starts with the best glass this TV supports and steps down if animations are not smooth."),
+                option(GlassQuality.Liquid, "Light bends at the edges of every panel, as if it were real glass. Needs Android 13 and a capable graphics chip."),
+                option(GlassQuality.Frosted, "Softly blurred glass without the bending. Looks great on any TV and is easy to draw."),
+                option(GlassQuality.Reduced, "Plain translucent panels with no blur, for the smallest boxes."),
+            ))),
+            start = facts.settings.glass.name,
+        )
+    }
+
+    private fun about(facts: SettingsFacts): SettingsPage {
+        val tv = Art.Plate(Glyph.Tv, PlateColor.Graphite)
+        val license = Art.Plate(Glyph.Document, PlateColor.Graphite)
+        val thisTv = "Details about this TV."
+        return SettingsPage(
+            title = "About",
+            sections = listOf(
+                SettingsSection(listOf(
+                    SettingsRow(
+                        "version", "Orchard", Art.Plate(Glyph.House, PlateColor.Green),
+                        "A Home Screen for Android TV. Orchard is not made by or connected with Apple or Google.", value = facts.device.version,
+                    ),
+                    SettingsRow("name", "Name", tv, thisTv, value = facts.device.name),
+                    SettingsRow("model", "Model", tv, thisTv, value = facts.device.model),
+                    SettingsRow("android", "Android", tv, thisTv, value = facts.device.android),
+                    SettingsRow("abi", "Processor", tv, thisTv, value = facts.device.abi),
+                )),
+                SettingsSection(
+                    listOf(
+                        SettingsRow(
+                            "inter", "Inter", license, "The typeface used throughout Orchard. Copyright The Inter Project Authors. SIL Open Font License 1.1.",
+                            value = "OFL 1.1",
+                        ),
+                        SettingsRow(
+                            "backdrop", "Backdrop", license, "The liquid glass effect, by Kyant0. Apache License 2.0.", value = "Apache 2.0",
+                        ),
+                        SettingsRow(
+                            "libraries", "AndroidX, Kotlin and Coil", license,
+                            "Jetpack Compose and AndroidX by Google, Kotlin by JetBrains, and Coil by its contributors. Apache License 2.0.", value = "Apache 2.0",
+                        ),
+                    ),
+                    header = "Licenses",
+                ),
+            ),
+        )
+    }
+}
