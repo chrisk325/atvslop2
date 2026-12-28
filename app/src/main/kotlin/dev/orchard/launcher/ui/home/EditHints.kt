@@ -32,6 +32,7 @@ import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.glass
+import kotlinx.coroutines.delay
 
 private enum class Button { Select, PlayPause, Back }
 
@@ -71,7 +72,11 @@ internal fun EditHints(home: HomeState) {
 @Composable
 private fun HintRow(set: HintSet, shown: Boolean) {
     val alpha = remember { Animatable(if (shown) 1f else 0f) }
-    LaunchedEffect(shown) { alpha.animateTo(if (shown) 1f else 0f, Motion.fade(180)) }
+    LaunchedEffect(shown) {
+        // One set leaves before the next arrives: two lines of text on top of each other cannot be read.
+        if (shown && alpha.value < 1f) delay(90)
+        alpha.animateTo(if (shown) 1f else 0f, Motion.fade(if (shown) 180 else 90))
+    }
     Row(
         Modifier.fillMaxSize().graphicsLayer {
             compositingStrategy = CompositingStrategy.ModulateAlpha
@@ -111,6 +116,6 @@ private fun DrawScope.drawButton(button: Button) {
     }
 }
 
-private const val WIDTH = 860f
+private const val WIDTH = 690f
 private const val HEIGHT = 68f
 private const val TOP = Tv.CanvasHeight - 40f - HEIGHT

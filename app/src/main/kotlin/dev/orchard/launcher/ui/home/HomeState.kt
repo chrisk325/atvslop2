@@ -121,7 +121,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
         sync()
-        awaited = null
+        if (phase == KeyPhase.Press) awaited = null
         return when {
             immersed -> shelfKey(key, phase)
             editing -> editKey(key, phase)
@@ -221,6 +221,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         for (tile in tiles.values) {
             tile.focused = tile.key == focus
             tile.lifted = tile.key == carried
+            tile.hovering = tile.lifted && mergeTarget != null
             send(tile, homeOf(tile.key), spec, snap)
         }
         viewRow = (mergeTarget?.let { shown.slotOf(it) } ?: slot).row
@@ -230,7 +231,8 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
             // A held direction outruns the page's usual spring; a stiffer one keeps the focused row on screen.
             launcher.scope.launch { if (snap) scroll.snapTo(to) else scroll.animateTo(to, if (held) Motion.panelOut() else Motion.scroll()) }
         }
-        if (slot.row == 0 || highlighted?.id !in launcher.apps) highlight(shown.dock.getOrNull(slot.column.takeIf { slot.row == 0 } ?: 0)?.id)
+        if (slot.row == 0) highlight(shown.dock.getOrNull(slot.column)?.id)
+        else if (!editing && highlighted?.id !in shown.dock.map { it.id }) highlight(shown.dock.firstOrNull()?.id)
     }
 
     /** The Dock app whose titles the Top Shelf shows. It stays while focus is in the grid. */
@@ -314,7 +316,8 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         }
     }
 
-    private fun finishEditing() {
+    /** Drops what is carried and lets the wobble run out. */
+    internal fun finishEditing() {
         if (!editing) return
         cancelMerge()
         carried = null
@@ -441,11 +444,8 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         shown = next
         repairFocus(before)
 
-        for (node in before.nodes) if (node.key !in next) dismiss(node, before)
-        for (node in next.nodes) {
-            val tile = tiles[node.key] ?: create(node.key, before)
-            dress(tile, node)
-        }
+        for (node in next.nodes) dress(tiles[node.key] ?: create(node, before), node)
+        for (node in before.nodes) if (node.key !in next) dismiss(node.key)
         // Rows in view must be there at once; stream() brings the others.
         for (tile in tiles.values) if (abs(next.slotOf(tile.key)!!.row - slot.row) <= 1) compose(tile)
         settle(Motion.reflow(), snap = before.columns != next.columns || !arrived)
@@ -473,18 +473,18 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         focusKey = next.nodeAt(to)?.key
     }
 
-    private fun create(key: String, before: HomeMap): HomeTile {
-        val slot = shown.slotOf(key)!!
-        // An app taken out of a folder comes from there.
-        val origin = before.folderHolding(key)?.let { tiles[it] }?.position?.value ?: homeOf(key)
+    private fun create(node: GridNode, before: HomeMap): HomeTile {
+        val row = shown.slotOf(node.key)!!.row
+        // An app taken out of a folder comes from there; a folder forms around the app that was in its place.
+        val source = before.folderHolding(node.key) ?: (node as? GridNode.Folder)?.apps?.firstOrNull { it in before }
+        val origin = source?.let { tiles[it] }?.position?.value ?: homeOf(node.key)
         val presence = when {
-            !arrived -> if (slot.row > ROWS_ON_SCREEN) 1f else 0f
-            // A folder that forms around an app takes over from the outline that was already there.
-            (shown.nodeAt(slot) as? GridNode.Folder)?.apps?.any { it in before } == true -> 0.7f
+            !arrived -> if (row > ROWS_ON_SCREEN) 1f else 0f
+            source != null && node is GridNode.Folder -> 0.7f
             else -> 0f
         }
-        val tile = HomeTile(key, origin, presence)
-        tiles[key] = tile
+        val tile = HomeTile(node.key, origin, presence)
+        tiles[node.key] = tile
         if (arrived) launcher.scope.launch { tile.presence.animateTo(1f, Motion.panelIn()) }
         return tile
     }
@@ -511,25 +511,29 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     /** Shrinks a tile away: on the spot, or into the folder that took its app. */
-    private fun dismiss(node: GridNode, before: HomeMap) {
-        val tile = tiles.remove(node.key) ?: return
+    private fun dismiss(key: String) {
+        val tile = tiles.remove(key) ?: return
         tile.focused = false
         if (tile !in composed) return
-        val folder = shown.folderHolding(node.key)
-        val formed = folder != null && folder !in before
+        val folder = shown.folderHolding(key)?.let(::homeOf)
         launcher.scope.launch {
-            if (folder != null && !formed) launch { tile.position.animateTo(homeOf(folder), Motion.reflow()) }
-            if (folder != null) launch { tile.hover.animateTo(1f, Motion.reflow()) }
+            if (folder != null) {
+                val held = tile.hover.value > 0f
+                launch { tile.position.animateTo(if (held) folder + hoverOffset else folder, Motion.reflow()) }
+                if (!tile.wrapped && !held) launch { tile.hover.animateTo(1f, Motion.reflow()) }
+            }
             tile.presence.animateTo(0f, Motion.panelOut())
             composed.remove(tile)
         }
     }
 
+    /** A hovering app sits a little off centre, so that the one below stays recognisable. */
+    private val hoverOffset get() = Offset(icons.iconWidth * 0.17f, icons.iconHeight * 0.2f)
+
     private fun homeOf(key: String): Offset {
         val target = mergeTarget
         if (key == carried && target != null) {
-            val over = geometry.place(shown.slotOf(target) ?: slot, hasDock, dockFocused = false)
-            return over + Offset(icons.iconWidth * 0.17f, icons.iconHeight * 0.2f)
+            return geometry.place(shown.slotOf(target) ?: slot, hasDock, dockFocused = false) + hoverOffset
         }
         return geometry.place(shown.slotOf(key) ?: slot, hasDock, dockFocused = slot.row == 0 && !immersed && target == null)
     }

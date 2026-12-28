@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.home
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -7,7 +8,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -15,6 +19,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.LauncherState
+import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.ui.shelf.ShelfBackground
 import dev.orchard.launcher.ui.shelf.StatusBar
@@ -25,6 +30,7 @@ fun HomeScreen(launcher: LauncherState) {
     ShelfBackground(launcher)
     TopShelf(launcher)
     HomePage(launcher.home)
+    LaunchedEffect(launcher.resumed) { if (!launcher.resumed) launcher.home.finishEditing() }
     StatusBar(launcher)
     EditHints(launcher.home)
 }
@@ -51,14 +57,17 @@ private fun HomePage(home: HomeState) {
 @Composable
 private fun DockPane(home: HomeState) {
     val geometry = home.geometry
-    if (!home.hasDock) return
+    val shown = remember { Animatable(if (home.hasDock) 1f else 0f) }
+    LaunchedEffect(home.hasDock) { shown.animateTo(if (home.hasDock) 1f else 0f, Motion.fade()) }
+    val present by remember { derivedStateOf { home.hasDock || shown.value > 0f } }
+    if (!present) return
     Box(
         Modifier
             .offset(HomeGeometry.PANE_LEFT.dp, geometry.dockTop.dp)
             .size(HomeGeometry.PANE_WIDTH.dp, geometry.dockHeight.dp)
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = home.arrival.value
+                alpha = home.arrival.value * shown.value
             }
             .glass(
                 radius = HomeGeometry.PANE_RADIUS.dp,

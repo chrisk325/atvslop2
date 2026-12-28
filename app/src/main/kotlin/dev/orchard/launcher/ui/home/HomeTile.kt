@@ -43,6 +43,9 @@ internal class HomeTile(val key: String, start: Offset, presence: Float) {
     var pressed by mutableStateOf(false)
     var lifted by mutableStateOf(false)
 
+    /** Held over another tile. Its name would be too small to read. */
+    var hovering by mutableStateOf(false)
+
     /** An app is hovering over this tile, about to share a folder with it. */
     var wrapped by mutableStateOf(false)
 
@@ -58,7 +61,7 @@ internal class HomeTile(val key: String, start: Offset, presence: Float) {
     /** How far a folder has formed around this tile. */
     val wrap = Animatable(0f)
 
-    /** 1 while this tile is held over another one. */
+    /** How far this tile has shrunk to fit over another one. */
     val hover = Animatable(0f)
     val motion = TileMotion()
 
@@ -91,7 +94,7 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
                 wobble(home, tile)
             }
             .then(if (tile.wrapped) Modifier.wrap(tile) else Modifier),
-        label = tile.label,
+        label = tile.label.takeIf { !tile.hovering },
         pressed = tile.pressed,
         lifted = tile.lifted,
         motion = tile.motion,
@@ -135,7 +138,7 @@ private fun DrawScope.drawFolderGlass(focus: Float, baked: Boolean) {
     val corner = CornerRadius(size.height * Tv.IconCorner * 1.12f)
     if (!baked) drawRoundRect(Color.White, cornerRadius = corner, alpha = 0.25f)
     val f = focus.coerceIn(0f, 1f)
-    if (f > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.8f * f)
+    if (f > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.7f * f)
 }
 
-private val FolderFocused = Color(0xFF8E8E93)
+private val FolderFocused = Color(0xFFB9B9C0)
