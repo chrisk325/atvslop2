@@ -1,0 +1,326 @@
+package dev.orchard.launcher
+
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import dev.orchard.launcher.design.FrozenScreen
+import dev.orchard.launcher.design.GlassSource
+import dev.orchard.launcher.design.IconGrid
+import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.input.FocusHint
+import dev.orchard.launcher.input.KeyPhase
+import dev.orchard.launcher.input.KeyTarget
+import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.input.isMove
+import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.HomeLayout
+import dev.orchard.launcher.model.LauncherServices
+import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.ShelfContent
+import dev.orchard.launcher.model.ShelfItem
+import dev.orchard.launcher.model.UiSound
+import dev.orchard.launcher.ui.home.HomeState
+import dev.orchard.launcher.ui.overlay.ContextMenuState
+import dev.orchard.launcher.ui.overlay.ControlCenterState
+import dev.orchard.launcher.ui.overlay.FolderState
+import dev.orchard.launcher.ui.overlay.ScreensaverState
+import dev.orchard.launcher.ui.overlay.SwitcherState
+import dev.orchard.launcher.ui.onboarding.OnboardingState
+import dev.orchard.launcher.ui.settings.SettingsState
+import dev.orchard.launcher.ui.shelf.ShelfState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+/** Ids of tiles that open part of the launcher instead of another app. */
+object BuiltIn {
+    const val Settings = "orchard:settings"
+}
+
+/** What a long press was on. */
+sealed interface MenuTarget {
+    data class App(val id: String, val folderId: String? = null) : MenuTarget
+    data class Folder(val folderId: String) : MenuTarget
+    data class Title(val item: ShelfItem) : MenuTarget
+}
+
+enum class OverlayBackdrop {
+    /** The blurred screen fades in over everything below. */
+    Blur,
+
+    /** The screen below stays visible, slightly dimmed; only the overlay's glass samples the blur. */
+    Dim,
+
+    /** The overlay covers the screen itself. */
+    Opaque,
+}
+
+/** Something on top of Home. Anchors are the opening tile's rectangle in canvas px. */
+sealed interface Overlay {
+    val backdrop: OverlayBackdrop
+
+    data class ContextMenu(val target: MenuTarget, val anchor: Rect) : Overlay {
+        override val backdrop get() = OverlayBackdrop.Blur
+    }
+    data class Folder(val folderId: String, val anchor: Rect) : Overlay {
+        override val backdrop get() = OverlayBackdrop.Blur
+    }
+    data object Switcher : Overlay {
+        override val backdrop get() = OverlayBackdrop.Blur
+    }
+    data object ControlCenter : Overlay {
+        override val backdrop get() = OverlayBackdrop.Dim
+    }
+    data class Settings(val anchor: Rect?) : Overlay {
+        override val backdrop get() = OverlayBackdrop.Opaque
+    }
+    data object Onboarding : Overlay {
+        override val backdrop get() = OverlayBackdrop.Opaque
+    }
+    data object Screensaver : Overlay {
+        override val backdrop get() = OverlayBackdrop.Opaque
+    }
+}
+
+@Stable
+class OverlayEntry(val overlay: Overlay, val serial: Int, below: GlassSource) {
+    /** 0 = not there, 1 = fully open. The root drives it; draw everything as a function of it. */
+    val presence = Animatable(0f)
+
+    /** The blurred screen below; already provided as LocalGlassSource inside the overlay. */
+    val frozen = FrozenScreen(below)
+
+    /** Leaving: keep drawing until [presence] reaches 0, but take no more keys. */
+    var closing by mutableStateOf(false)
+
+    lateinit var state: KeyTarget
+}
+
+/** An icon or artwork growing into the app it opens. */
+@androidx.compose.runtime.Immutable
+class LaunchSource(
+    val key: String,
+    val image: ImageBitmap?,
+    val rect: Rect,
+    val corner: Float,
+    val accent: Color,
+    val accentDeep: Color,
+)
+
+/** The launcher's single source of truth. UI state holders hang off it and talk to each other through it. */
+@Stable
+class LauncherState(val services: LauncherServices, val scope: CoroutineScope) : KeyTarget {
+    var apps by mutableStateOf<Map<String, AppInfo>>(emptyMap())
+        private set
+    var layout by mutableStateOf(HomeLayout())
+        private set
+    var shelves by mutableStateOf<Map<String, ShelfContent>>(emptyMap())
+        private set
+    var settings by mutableStateOf(services.settings.settings.value)
+        private set
+
+    /** Apps and layout are in; the first real frame can be shown. */
+    var ready by mutableStateOf(false)
+        private set
+
+    val iconGrid: IconGrid by derivedStateOf { IconGrid(settings.columns) }
+    val dockCapacity: Int get() = settings.columns
+
+    val hint = FocusHint()
+    val shelf = ShelfState(this)
+    val home = HomeState(this)
+
+    val overlays = mutableStateListOf<OverlayEntry>()
+    val topOverlay: OverlayEntry? get() = overlays.lastOrNull { !it.closing }
+
+    /** While true, keys go to the focused text field instead of the launcher. */
+    var textInputActive by mutableStateOf(false)
+
+    /** Whether the launcher's window is in front. Pause anything decorative when it is not. */
+    var resumed by mutableStateOf(true)
+        private set
+
+    var launchSource by mutableStateOf<LaunchSource?>(null)
+        private set
+
+    /** 0 = in its tile, 1 = fills the screen. */
+    val launchProgress = Animatable(0f)
+    private var launchJob: Job? = null
+    private var away = false
+    private var serial = 0
+    private var lastHomePress = 0L
+
+    /** Uptime of the last remote press; the screensaver timer counts from here. */
+    var lastInput by mutableStateOf(SystemClock.uptimeMillis())
+        private set
+
+    init {
+        scope.launch { services.settings.settings.collect { settings = it } }
+        scope.launch { services.shelf.shelves.collect { shelves = it } }
+        scope.launch {
+            services.apps.apps.collect { list -> if (list != null) { apps = list.associateBy { it.id }; ready = ready || services.layout.layout.value != null } }
+        }
+        scope.launch { services.layout.layout.collect { value -> if (value != null) { layout = value; ready = ready || apps.isNotEmpty() } } }
+    }
+
+    fun app(id: String): AppInfo? = apps[id]
+    fun appForPackage(packageName: String): AppInfo? = apps.values.firstOrNull { it.packageName == packageName }
+
+    // region Overlays
+
+    fun open(overlay: Overlay): OverlayEntry {
+        val below: GlassSource = topOverlay?.frozen ?: shelf.glass
+        val entry = OverlayEntry(overlay, serial++, below)
+        entry.state = when (overlay) {
+            is Overlay.ContextMenu -> ContextMenuState(this, entry, overlay)
+            is Overlay.Folder -> FolderState(this, entry, overlay)
+            Overlay.Switcher -> SwitcherState(this, entry)
+            Overlay.ControlCenter -> ControlCenterState(this, entry)
+            is Overlay.Settings -> SettingsState(this, entry, overlay)
+            Overlay.Onboarding -> OnboardingState(this, entry)
+            Overlay.Screensaver -> ScreensaverState(this, entry)
+        }
+        overlays += entry
+        return entry
+    }
+
+    fun close(entry: OverlayEntry) {
+        entry.closing = true
+    }
+
+    fun closeAll() = overlays.forEach { it.closing = true }
+
+    internal fun remove(entry: OverlayEntry) {
+        overlays -= entry
+    }
+
+    fun toggle(overlay: Overlay) {
+        val top = topOverlay
+        if (top?.overlay == overlay) close(top) else open(overlay)
+    }
+
+    // endregion
+
+    // region Leaving and coming back
+
+    /** Opens an app out of the tile at [from] (canvas px). */
+    fun launch(app: AppInfo, from: Rect) {
+        if (app.id == BuiltIn.Settings) {
+            open(Overlay.Settings(from))
+            return
+        }
+        depart(LaunchSource(app.id, app.art.tile, from, from.height * CornerFraction, app.art.accent, app.art.accentDeep)) {
+            services.system.launchApp(app).also { if (it) services.recents.record(app.id) }
+        }
+    }
+
+    /** Plays or opens a Top Shelf title out of its card. */
+    fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float) {
+        val app = appForPackage(item.packageName)
+        val accent = app?.art?.accent ?: Color.DarkGray
+        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black)) {
+            services.system.openShelfItem(item, app).also { if (it && app != null) services.recents.record(app.id) }
+        }
+    }
+
+    private fun depart(source: LaunchSource, start: () -> Boolean) {
+        if (launchSource != null) return
+        services.system.playSound(UiSound.Select)
+        launchSource = source
+        launchJob = scope.launch {
+            launch { launchProgress.animateTo(1f, if (settings.reduceMotion) Motion.fade(160) else Motion.launch()) }
+            // Start the app while the zoom is still settling, so its window is ready when the zoom ends.
+            snapshotFlow { launchProgress.value }.first { it > 0.8f }
+            if (!start()) {
+                comeBack()
+                return@launch
+            }
+            // Some intents resolve to nothing visible; do not strand the user on a splash.
+            delay(4_000)
+            if (!away) comeBack()
+        }
+    }
+
+    private suspend fun comeBack() {
+        if (launchSource == null) return
+        launchProgress.animateTo(0f, Motion.launch())
+        launchSource = null
+    }
+
+    fun onPause() {
+        resumed = false
+        if (launchSource != null) away = true
+    }
+
+    fun onResume() {
+        resumed = true
+        lastInput = SystemClock.uptimeMillis()
+        services.shelf.refresh()
+        if (away) {
+            away = false
+            launchJob?.cancel()
+            launchJob = scope.launch { comeBack() }
+        }
+    }
+
+    /** The Home button while the launcher is in front: back out one level at a time; twice quickly = App Switcher. */
+    fun onHomePressed() {
+        val now = SystemClock.uptimeMillis()
+        val double = now - lastHomePress < DOUBLE_PRESS_MS
+        lastHomePress = now
+        lastInput = now
+        when {
+            topOverlay?.overlay == Overlay.Onboarding -> Unit
+            double -> { closeAll(); open(Overlay.Switcher) }
+            topOverlay != null -> closeAll()
+            else -> home.returnToTop()
+        }
+    }
+
+    // endregion
+
+    override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
+        lastInput = SystemClock.uptimeMillis()
+        if (launchSource != null) return true
+        val move = isMove(key, phase)
+        if (move) hint.moving(key)
+
+        val top = topOverlay
+        val target = top?.state ?: home
+        if (target.onKey(key, phase)) {
+            if (move) services.system.playSound(UiSound.Move)
+            return true
+        }
+        when {
+            move -> {
+                if (phase == KeyPhase.Press) {
+                    hint.edge()
+                    services.system.playSound(UiSound.Edge)
+                }
+            }
+            key == TvKey.Back && phase == KeyPhase.Click && top != null -> close(top)
+            key == TvKey.Back && phase == KeyPhase.LongPress || key == TvKey.Menu && phase == KeyPhase.Click ->
+                if (top == null || top.overlay.backdrop != OverlayBackdrop.Opaque) toggle(Overlay.ControlCenter)
+            key == TvKey.PlayPause && phase == KeyPhase.Click ->
+                if (services.nowPlaying.nowPlaying.value != null) services.nowPlaying.playPause()
+                else if (top == null) open(Overlay.Switcher)
+        }
+        return true
+    }
+
+    companion object {
+        const val DOUBLE_PRESS_MS = 420L
+        private const val CornerFraction = dev.orchard.launcher.design.Tv.IconCorner
+    }
+}

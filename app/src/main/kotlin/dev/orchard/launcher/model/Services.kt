@@ -1,0 +1,139 @@
+package dev.orchard.launcher.model
+
+import android.app.Activity
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.flow.StateFlow
+
+/** Installed apps. Null until the first load finishes. Hot: follows installs, updates and removals. */
+interface AppSource {
+    val apps: StateFlow<List<AppInfo>?>
+}
+
+/** Continue Watching and channels per package, from Android TV's shared TV database. */
+interface ShelfSource {
+    val shelves: StateFlow<Map<String, ShelfContent>>
+
+    /** Whether Android lets us read other apps' titles (READ_TV_LISTINGS). */
+    val hasAccess: StateFlow<Boolean>
+
+    /** Re-reads the database; cheap to call on every resume. */
+    fun refresh()
+
+    /** Hides one title from Continue Watching ("Remove from Continue Watching"). */
+    fun dismiss(item: ShelfItem)
+}
+
+interface LayoutStore {
+    /** Null until read from disk and reconciled with the installed apps. */
+    val layout: StateFlow<HomeLayout?>
+    fun update(transform: (HomeLayout) -> HomeLayout)
+
+    /** Back to the first-run arrangement. */
+    fun reset()
+}
+
+interface SettingsStore {
+    val settings: StateFlow<LauncherSettings>
+    fun update(transform: (LauncherSettings) -> LauncherSettings)
+}
+
+/** Decodes artwork off the main thread, sized for its use, with a small memory cache. */
+interface ArtworkLoader {
+    /** A thumbnail cropped to fill [width] x [height] px, or null if it cannot be loaded. */
+    suspend fun thumbnail(uri: String, width: Int, height: Int): ImageBitmap?
+
+    /** The same thumbnail if it is already in memory; lets a tile draw it on its first frame. */
+    fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap?
+
+    /** Full-screen artwork with its blurred copy. */
+    suspend fun scene(uri: String): SceneArt?
+
+    /** A scene painted from an app's icon colours, for apps that publish nothing. */
+    suspend fun appScene(app: AppInfo): SceneArt
+
+    /** A built-in wallpaper. */
+    suspend fun wallpaper(id: String): SceneArt
+
+    val wallpapers: List<Wallpaper>
+}
+
+class Wallpaper(val id: String, val name: String)
+
+/** Apps opened from (or seen by) the launcher, most recent first. */
+interface RecentsSource {
+    val recents: StateFlow<List<RecentApp>>
+    fun record(appId: String)
+    fun recordPackage(packageName: String)
+
+    /** Removes it from the switcher and asks Android to stop its background processes. */
+    fun close(appId: String)
+    fun closeAll()
+}
+
+interface NowPlayingSource {
+    val nowPlaying: StateFlow<NowPlaying?>
+    val hasAccess: Boolean
+    fun playPause()
+    fun next()
+    fun previous()
+}
+
+/** Everything that leaves the launcher or touches the system. */
+interface SystemActions {
+    /** Starts an app. [Activity] transitions are suppressed: the launcher has already drawn the zoom. */
+    fun launchApp(app: AppInfo): Boolean
+
+    /** Plays or opens a Top Shelf title. Falls back to opening the app. */
+    fun openShelfItem(item: ShelfItem, app: AppInfo?): Boolean
+    fun appDetails(packageName: String)
+    fun uninstall(packageName: String)
+
+    fun isDefaultLauncher(): Boolean
+
+    /** Opens the system's "choose a Home app" prompt, or the closest screen this device has. */
+    fun requestDefaultLauncher(): Boolean
+    fun isHomeServiceEnabled(): Boolean
+    fun openAccessibilitySettings(): Boolean
+
+    /** Asks for the "read TV listings" permission; result arrives through [ShelfSource.hasAccess]. */
+    fun requestTvListingsPermission()
+    fun openNotificationAccessSettings(): Boolean
+
+    fun openSystemSettings(): Boolean
+    fun openWifiSettings(): Boolean
+    fun openBluetoothSettings(): Boolean
+    fun openSoundSettings(): Boolean
+    fun openDisplaySettings(): Boolean
+    fun openSearch(): Boolean
+    fun startAssistant(): Boolean
+
+    /** Puts the TV to sleep; false when the accessibility service that allows it is off. */
+    fun sleep(): Boolean
+    fun openPowerMenu(): Boolean
+
+    /** Used / total memory in MB. */
+    fun memory(): Pair<Int, Int>
+
+    /** Stops cached background apps; returns freed MB. */
+    fun freeMemory(): Int
+
+    fun networkState(): NetworkState
+    fun deviceName(): String
+    fun playSound(sound: UiSound)
+}
+
+enum class NetworkState { Offline, Wifi, Ethernet }
+
+enum class UiSound { Move, Select, Edge }
+
+/** The launcher's dependencies, so the UI can run unchanged on fakes in tests and captures. */
+class LauncherServices(
+    val apps: AppSource,
+    val shelf: ShelfSource,
+    val layout: LayoutStore,
+    val settings: SettingsStore,
+    val artwork: ArtworkLoader,
+    val recents: RecentsSource,
+    val nowPlaying: NowPlayingSource,
+    val system: SystemActions,
+)

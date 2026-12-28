@@ -1,0 +1,45 @@
+package dev.orchard.launcher.model
+
+import androidx.compose.runtime.Immutable
+import kotlinx.serialization.Serializable
+
+enum class GlassQuality {
+    /** Liquid where the GPU and Android version can take it, Frosted elsewhere. */
+    Auto,
+
+    /** Refraction and specular edges via Kyant0's Backdrop shaders. Android 13+. */
+    Liquid,
+
+    /** Pre-blurred glass without refraction. Looks right everywhere and costs next to nothing. */
+    Frosted,
+
+    /** Flat translucent panels, for the weakest boxes. */
+    Reduced,
+}
+
+@Immutable
+@Serializable
+data class LauncherSettings(
+    /** 5 matches Apple TV; 6 gives smaller icons. Also the Dock's capacity. */
+    val columns: Int = 5,
+    val glass: GlassQuality = GlassQuality.Auto,
+    /** Id of a built-in wallpaper, shown behind the grid and for apps without artwork. */
+    val wallpaper: String = "dusk",
+    /** Follow the highlighted app's artwork instead of always showing [wallpaper]. */
+    val dynamicBackground: Boolean = true,
+    val showContinueWatching: Boolean = true,
+    /** Show other titles an app publishes (its Android TV channels) below Continue Watching. */
+    val showChannels: Boolean = true,
+    /** Packages whose Top Shelf the user switched off. */
+    val mutedShelves: Set<String> = emptySet(),
+    val showClock: Boolean = true,
+    val clock24h: Boolean = false,
+    val iconTilt: Boolean = true,
+    val reduceMotion: Boolean = false,
+    val navigationSounds: Boolean = true,
+    /** Minutes until the screensaver; 0 = never. */
+    val screensaverMinutes: Int = 5,
+    /** Take over the Home button through the accessibility service. */
+    val homeButtonOverride: Boolean = true,
+    val onboardingDone: Boolean = false,
+)
