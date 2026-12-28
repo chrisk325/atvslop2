@@ -332,7 +332,13 @@ fun FolderOverlay(state: FolderState) {
     val launcher = state.launcher
     val density = LocalDensity.current.density
     state.density = density
-    val anchor = remember { (state.overlay.anchor * (1f / density)).focused() }
+    val tile = remember { (state.overlay.anchor * (1f / density)).focused() }
+    // The click that opened the folder is still in its tile.
+    val press = remember { Animatable(launcher.home.pressOf("folder:${state.overlay.folderId}")) }
+    LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
+
+    /** The folder's tile on Home, where everything folds into. */
+    val anchor = remember { { if (press.value == 0f) tile else tile.scaledBy(1f - PRESS_DEPTH * press.value) } }
     val apps = state.apps
     val geometry = remember(apps.size, launcher.iconGrid) { state.geometry }
 
@@ -366,7 +372,7 @@ fun FolderOverlay(state: FolderState) {
                 .morphingPane { panel.value }
                 .graphicsLayer {
                     val full = panel.value
-                    val now = lerp(anchor, full, open())
+                    val now = lerp(anchor(), full, open())
                     transformOrigin = TransformOrigin(0f, 0f)
                     translationX = (now.left - full.left) * density
                     translationY = (now.top - full.top) * density
@@ -377,12 +383,12 @@ fun FolderOverlay(state: FolderState) {
                 }
                 .glass(FolderGeometry.RADIUS.dp, origin = { panel.value.topLeft * density }, refraction = 28.dp)
         )
-        FoldedTile(state, geometry, anchor, open) { panel.value }
+        FoldedTile(state, geometry, tile, anchor, open) { panel.value }
         FolderName(state, geometry, anchor, open)
         Box(
             Modifier.fillMaxSize().drawWithContent {
                 if (!geometry.scrolls) return@drawWithContent drawContent()
-                val pane = lerp(anchor, panel.value, open()) * density
+                val pane = lerp(anchor(), panel.value, open()) * density
                 clipRect(pane.left, pane.top, pane.right, pane.bottom) { this@drawWithContent.drawContent() }
             }
         ) {
@@ -397,18 +403,18 @@ fun FolderOverlay(state: FolderState) {
 
 /** The tile the folder opens from, which turns into the glass panel. */
 @Composable
-private fun FoldedTile(state: FolderState, geometry: FolderGeometry, anchor: Rect, open: () -> Float, panel: () -> Rect) {
+private fun FoldedTile(state: FolderState, geometry: FolderGeometry, tile: Rect, anchor: () -> Rect, open: () -> Float, panel: () -> Rect) {
     // In a narrow folder the real icons already lie where the small ones were.
     val apps = state.apps
     val minis = remember(apps) { if (geometry.unfolds) emptyList() else apps.take(FolderMinis.COUNT).map { it.art.tile } }
     Spacer(
-        Modifier.at(anchor).graphicsLayer {
-            val now = lerp(anchor, panel(), open())
+        Modifier.at(tile).graphicsLayer {
+            val now = lerp(anchor(), panel(), open())
             transformOrigin = TransformOrigin(0f, 0f)
-            translationX = (now.left - anchor.left) * density
-            translationY = (now.top - anchor.top) * density
-            scaleX = now.width / anchor.width
-            scaleY = now.height / anchor.height
+            translationX = (now.left - tile.left) * density
+            translationY = (now.top - tile.top) * density
+            scaleX = now.width / tile.width
+            scaleY = now.height / tile.height
             compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = 1f - ramp(state.entry.presence.value, 0f, 0.3f)
         }.drawBehind { drawFolderTile(minis) }
@@ -417,7 +423,7 @@ private fun FoldedTile(state: FolderState, geometry: FolderGeometry, anchor: Rec
 
 @Composable
 private fun FolderTile(
-    state: FolderState, app: AppInfo, index: Int, geometry: FolderGeometry, anchor: Rect,
+    state: FolderState, app: AppInfo, index: Int, geometry: FolderGeometry, anchor: () -> Rect,
     open: () -> Float, scroll: () -> Float, wobble: State<Float>?,
 ) {
     val rest = geometry.tile(index)
@@ -431,7 +437,7 @@ private fun FolderTile(
     Box(
         Modifier.zIndex(if (lifted) 2f else if (focused) 1f else 0f).graphicsLayer {
             val here = Rect(place.value - Offset(0f, scroll()), rest.size)
-            val folded = if (geometry.unfolds) FolderMinis.rect(index, anchor) else here.mapped(geometry.panel, anchor)
+            val folded = if (geometry.unfolds) FolderMinis.rect(index, anchor()) else here.mapped(geometry.panel, anchor())
             val p = open()
             val grown = 1f + (Tv.FocusScale - 1f) * motion.focus.value
             val now = lerp(folded, here, p).scaledBy(mix(1f / grown, 1f, ramp(p, 0f, 0.4f)))
@@ -452,7 +458,7 @@ private fun FolderTile(
 }
 
 @Composable
-private fun FolderName(state: FolderState, geometry: FolderGeometry, anchor: Rect, open: () -> Float) {
+private fun FolderName(state: FolderState, geometry: FolderGeometry, anchor: () -> Rect, open: () -> Float) {
     val name = state.folder?.name.orEmpty()
     val focus = remember { Animatable(0f) }
     LaunchedEffect(state.nameFocused) { focus.animateTo(if (state.nameFocused) 1f else 0f, if (state.nameFocused) Motion.focusIn() else Motion.focusOut()) }
@@ -466,8 +472,8 @@ private fun FolderName(state: FolderState, geometry: FolderGeometry, anchor: Rec
         Modifier.fillMaxWidth().graphicsLayer {
             val p = open()
             val rest = top.value - FolderGeometry.NAME_GAP - FolderGeometry.NAME_HEIGHT
-            translationX = (1f - p) * (anchor.center.x - Canvas.center.x) * density
-            translationY = mix(anchor.top - FolderGeometry.NAME_HEIGHT, rest, p) * density
+            translationX = (1f - p) * (anchor().center.x - Canvas.center.x) * density
+            translationY = mix(anchor().top - FolderGeometry.NAME_HEIGHT, rest, p) * density
             val s = mix(0.4f, 1f, p) * (1f - 0.04f * press.value) * (1f + 0.04f * focus.value)
             scaleX = s
             scaleY = s

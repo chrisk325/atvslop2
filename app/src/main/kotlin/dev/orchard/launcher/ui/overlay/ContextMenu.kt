@@ -331,7 +331,15 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
         }
     }
     // The long press that opened the menu lets the tile spring back up.
-    val press = remember { Animatable(1f) }
+    val press = remember {
+        Animatable(
+            when (target) {
+                is MenuTarget.App -> if (target.folderId == null) launcher.home.pressOf(target.id) else 1f
+                is MenuTarget.Folder -> launcher.home.pressOf("folder:${target.folderId}")
+                is MenuTarget.Title -> 1f
+            }
+        )
+    }
     LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
     val gloss = remember { Gloss(Size(anchor.width * density, anchor.height * density)) }
     Box(

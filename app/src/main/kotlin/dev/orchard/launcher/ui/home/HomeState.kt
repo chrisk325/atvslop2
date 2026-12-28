@@ -182,7 +182,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         val key = focusKey ?: return
         val from = rectOf(key) ?: destinationOf(key) ?: return
         when (val node = shown.nodeAt(slot)) {
-            is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from, pressed = tiles[key]?.motion?.press?.value ?: 0f) }
+            is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from, pressed = pressOf(key)) }
             is GridNode.Folder -> launcher.open(Overlay.Folder(node.folderId, from))
             null -> Unit
         }
@@ -271,6 +271,9 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         if (tile !in composed || top >= Tv.CanvasHeight || top + icons.iconHeight <= 0f) return null
         return rectAt(Offset(at.x, top))
     }
+
+    /** How far a tile is pressed in, 0..1. */
+    internal fun pressOf(key: String): Float = tiles[key]?.motion?.press?.value ?: 0f
 
     /** Where a tile will be once the page has stopped; for a press that comes while it is still scrolling into view. */
     private fun destinationOf(key: String): Rect? = tiles[key]?.let { rectAt(it.target - Offset(0f, scrollTarget)) }

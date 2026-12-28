@@ -41,7 +41,7 @@ fun LaunchZoom(launcher: LauncherState) {
     val source = launcher.launchSource ?: return
     key(source) {
         val app = remember { launcher.app(source.key) }
-        // The App Switcher launches out of a card, and is gone when the app is left again.
+        // The App Switcher launches out of a card.
         val fromCard = app != null && source.image !== app.art.tile
         // What was clicked springs back while it grows, in step with the tile below.
         val press = remember { Animatable(source.pressed) }
@@ -56,7 +56,8 @@ fun LaunchZoom(launcher: LauncherState) {
                 val progress = launcher.launchProgress.value
                 // Everything below sinks into the dark. A scrim, because fading the layers themselves would take a buffer each.
                 if (progress < 1f) drawRect(Color.Black, alpha = (0.9f * progress).coerceAtLeast(0f))
-                val toIcon = fromCard && launcher.launchProgress.targetValue == 0f
+                // Once the app has been open the App Switcher is gone, and its icon on Home takes the app back.
+                val toIcon = fromCard && launcher.launchProgress.targetValue == 0f && launcher.overlays.none { !it.closing && it.state is SwitcherState }
                 val end = if (toIcon) launcher.home.rectOf(source.key) else if (app != null && !fromCard) source.rect.focused() else source.rect
                 // With nowhere to return to it dissolves on the way.
                 val alpha = when {
