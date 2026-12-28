@@ -234,8 +234,11 @@ def peaks(sky, sun, tones, lit, seedy=0, moon=False, snow=False):
         for i, (c, haze) in enumerate(tones):
             ridge(im, rng, 0.62 + i * 0.13, 0.30 - i * 0.02, c, haze, 4.6 - i * 0.6, 8, 0.52, lit=lit if i < 2 else None, sharp=1.25 if i < 2 else 1.0)
         if snow:
-            layer = noise2d((H, W), 3, rng, 1)
-            im += (np.clip(layer - 0.80, 0, 1) * 2.6)[..., None]
+            for size, count, power in ((1.1, 900, 0.8), (2.4, 220, 1.6), (5.5, 46, 3.2)):
+                layer = np.zeros((H, W))
+                layer[rng.integers(0, H, count), rng.integers(0, W, count)] = 255
+                flakes = np.asarray(Image.fromarray(layer.astype(np.uint8)).filter(ImageFilter.GaussianBlur(size)), float) / 255
+                im += (flakes * size**2 * power)[..., None]
         return im
 
     return paint

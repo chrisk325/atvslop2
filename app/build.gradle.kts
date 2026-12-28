@@ -87,6 +87,7 @@ android {
                 // Films re-render thousands of frames; only the capture script asks for them.
                 it.systemProperty("films", providers.gradleProperty("films").getOrElse("false"))
                 it.testLogging.showStandardStreams = true
+                it.maxParallelForks = providers.gradleProperty("forks").getOrElse("1").toInt()
                 // Robolectric fetches its Android runtimes itself; use the same mirror as the build.
                 it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
             }
