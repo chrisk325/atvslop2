@@ -53,6 +53,9 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
             LocalScreenGrabber provides grabber,
             LocalGlassSource provides launcher.shelf.glass,
         ) {
+            LaunchedEffect(launcher.ready) {
+                if (launcher.ready && !launcher.settings.onboardingDone && launcher.topOverlay == null) launcher.open(Overlay.Onboarding)
+            }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val zoom = launcher.launchProgress.value
@@ -62,7 +65,9 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                     val s = 1f - recede * covered + 0.14f * zoom
                     scaleX = s
                     scaleY = s
-                    alpha = if (cover?.hidesBelow() == true || zoom >= 1f) 0f else 1f - 0.9f * zoom
+                    // Before onboarding there is no Home to catch a glimpse of.
+                    val tooEarly = cover == null && !settings.onboardingDone
+                    alpha = if (tooEarly || cover?.hidesBelow() == true || zoom >= 1f) 0f else 1f - 0.9f * zoom
                 }) {
                     if (launcher.ready) HomeScreen(launcher)
                 }

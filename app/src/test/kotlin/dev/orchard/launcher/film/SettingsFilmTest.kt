@@ -1,0 +1,146 @@
+package dev.orchard.launcher.film
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import dev.orchard.launcher.Overlay
+import dev.orchard.launcher.fake.FakeWorld
+import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.ui.settings.PageId
+import dev.orchard.launcher.ui.settings.SettingsState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class SettingsFilmTest {
+    @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val film by lazy { Film(rule) }
+    private val tile = Rect(1520f, 700f, 1840f, 892f)
+    private val settings get() = film.launcher.topOverlay!!.state as SettingsState
+
+    private fun open(anchor: Rect? = tile, settle: Int = 900) {
+        film.start()
+        film.ui { open(Overlay.Settings(anchor)) }
+        film.run(settle)
+    }
+
+    /** Moves down to the row with this title and selects it. */
+    private fun choose(title: String, settle: Int = 900) {
+        goTo(title)
+        film.press(TvKey.Select, settle)
+    }
+
+    private fun goTo(title: String) {
+        val target = settings.top.page.rows.indexOfFirst { it.title == title }
+        check(target >= 0) { "no row called $title on ${settings.top.page.title}" }
+        while (settings.top.focus != target) film.press(if (settings.top.focus < target) TvKey.Down else TvKey.Up, 60)
+        film.run(700)
+    }
+
+    @Test fun opensOutOfItsTileAndGoesBack() {
+        open(settle = 90)
+        film.still("settings-open-1")
+        film.run(90)
+        film.still("settings-open-2")
+        film.run(800)
+        film.still("settings-root")
+        film.press(TvKey.Back, 60)
+        film.still("settings-close")
+        film.run(900)
+        assertTrue(film.launcher.overlays.isEmpty())
+    }
+
+    @Test fun rootAndHomeScreenPages() {
+        open()
+        goTo("Default Launcher")
+        film.still("settings-root-default")
+        goTo("Home Screen")
+        film.press(TvKey.Select, 110)
+        film.still("settings-push")
+        film.run(800)
+        film.still("settings-home")
+        assertEquals(PageId.HomeScreen, settings.top.id)
+        goTo("Icon Size")
+        film.still("settings-home-size")
+        film.press(TvKey.Select, 900)
+        film.press(TvKey.Down, 700)
+        film.still("settings-size")
+        film.press(TvKey.Back, 90)
+        film.still("settings-pop")
+        film.run(800)
+        choose("Hidden Apps")
+        repeat(9) { film.press(TvKey.Down, 40) }
+        film.press(TvKey.Select, 700)
+        film.still("settings-hidden")
+        film.press(TvKey.Back, 700)
+        choose("Reset Home Screen Layout")
+        film.press(TvKey.Up, 700)
+        film.still("settings-reset")
+    }
+
+    @Test fun dockEditor() {
+        open()
+        choose("Home Screen")
+        choose("Top Row Apps")
+        film.still("settings-dock-list")
+        film.press(TvKey.Up, 700)
+        film.still("settings-dock-focus")
+        film.press(TvKey.Select, 400)
+        film.press(TvKey.Left, 90)
+        film.still("settings-dock-moving")
+        film.run(600)
+        film.still("settings-dock-lifted")
+        film.press(TvKey.Select, 300)
+        film.press(TvKey.Down, 300)
+        repeat(6) { film.press(TvKey.Down, 40) }
+        film.run(500)
+        film.still("settings-dock-scrolled")
+    }
+
+    @Test fun otherPages() {
+        open()
+        choose("Continue Watching")
+        film.still("settings-watching")
+        film.press(TvKey.Back, 700)
+        choose("Appearance")
+        film.still("settings-appearance")
+        choose("Wallpaper")
+        film.press(TvKey.Down, 700)
+        film.still("settings-wallpaper")
+        film.press(TvKey.Back, 700)
+        film.press(TvKey.Back, 700)
+        choose("Default Launcher")
+        film.still("settings-default")
+        goTo("Set Default from a Computer")
+        film.still("settings-default-adb")
+        film.press(TvKey.Back, 700)
+        choose("Remotes and Buttons")
+        film.run(500)
+        film.still("settings-remote")
+        film.press(TvKey.Back, 700)
+        choose("Screen Saver")
+        film.still("settings-saver")
+        film.press(TvKey.Back, 700)
+        choose("Performance")
+        film.still("settings-performance")
+        goTo("Memory")
+        film.still("settings-memory")
+        goTo("Glass Quality")
+        film.press(TvKey.Select, 900)
+        film.press(TvKey.Down, 700)
+        film.still("settings-glass")
+        film.press(TvKey.Down, 700)
+        film.press(TvKey.Down, 700)
+        film.still("settings-glass-reduced")
+        film.press(TvKey.Back, 700)
+        film.press(TvKey.Back, 700)
+        choose("About")
+        film.still("settings-about")
+    }
+}

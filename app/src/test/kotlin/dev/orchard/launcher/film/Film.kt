@@ -6,6 +6,7 @@ import android.graphics.HardwareRenderer
 import android.view.View
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.activity.ComponentActivity
@@ -57,6 +58,8 @@ class Film(val rule: AndroidComposeTestRule<*, out ComponentActivity>, val world
 
     /** Lets [ms] of animation pass, filming it when recording. */
     fun run(ms: Int) {
+        // Off-device nothing announces state written outside composition, and without that it would not recompose.
+        rule.runOnUiThread { Snapshot.sendApplyNotifications() }
         var left = ms
         while (left > 0) {
             rule.mainClock.advanceTimeByFrame()
