@@ -1,5 +1,10 @@
 package dev.orchard.launcher.ui.shelf
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -12,18 +17,26 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.unit.Dp
+import dev.orchard.launcher.design.TvColors
 
 /** `play.fill`: a triangle with softly rounded corners, optically centred. */
-internal fun DrawScope.drawPlay(color: Color) {
-    val round = size.minDimension * 0.16f
-    val path = Path().apply {
-        moveTo(size.width * 0.24f, size.height * 0.18f)
-        lineTo(size.width * 0.86f, size.height * 0.5f)
-        lineTo(size.width * 0.24f, size.height * 0.82f)
-        close()
-    }
-    drawPath(path, color)
-    drawPath(path, color, style = Stroke(round, join = StrokeJoin.Round))
+@Composable
+internal fun PlayGlyph(side: Dp) {
+    // Cached: a card's light moving across it draws its badges again as well.
+    Spacer(Modifier.size(side).drawWithCache {
+        val path = Path().apply {
+            moveTo(size.width * 0.24f, size.height * 0.18f)
+            lineTo(size.width * 0.86f, size.height * 0.5f)
+            lineTo(size.width * 0.24f, size.height * 0.82f)
+            close()
+        }
+        val outline = Stroke(size.minDimension * 0.16f, join = StrokeJoin.Round)
+        onDrawBehind {
+            drawPath(path, TvColors.Label)
+            drawPath(path, TvColors.Label, style = outline)
+        }
+    })
 }
 
 /** `play.rectangle.on.rectangle`: a stack of titles. */

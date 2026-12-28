@@ -13,10 +13,10 @@ import kotlinx.coroutines.launch
 
 /**
  * Shows one thing at a time. The old one starts to leave at once; the new one is composed only when the choice has held
- * still for [settleMillis], so running along the Dock or a row costs no more than a fade.
+ * still for a moment, so running along the Dock or a row costs no more than a fade.
  */
 @Stable
-internal class Swap<T : Any>(private val scope: CoroutineScope, private val settleMillis: Long) {
+internal class Swap<T : Any>(private val scope: CoroutineScope) {
     /** [dx], [dy]: the direction focus travelled to get here. [outX], [outY]: the one it left in. */
     @Stable
     class Slot<T>(val value: T, val dx: Float, val dy: Float) {
@@ -58,6 +58,7 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
         val waiting = pending?.isActive == true
         if (value === wanted && !(now && waiting)) return
         val first = wanted == null
+        val running = waiting || slots.any { !it.leaving && it.enter.isRunning }
         wanted = value
         pending?.cancel()
         slots.forEach { if (it.value !== value) leave(it, dx, dy) }
@@ -67,7 +68,7 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
             here != null -> stay(here)
             now || first -> arrive(value, dx, dy)
             else -> pending = scope.launch {
-                delay(settleMillis)
+                delay(if (running) RUN_SETTLE_MS else SETTLE_MS)
                 arrive(value, dx, dy)
             }
         }
@@ -99,5 +100,9 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
         private const val PART_MS = 420f
         private const val STAGGER_MS = 40f
         private const val LEAVE_MS = 150
+        private const val SETTLE_MS = 90L
+
+        /** After the first of several quick moves: longer than the repeats of a held button are apart. */
+        private const val RUN_SETTLE_MS = 150L
     }
 }

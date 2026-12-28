@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -44,23 +43,23 @@ internal fun ShelfHero(launcher: LauncherState, slot: Swap.Slot<CardState>) {
         translationY = -slot.outY * gone - (1f - open) * OPEN_TRAVEL.dp.toPx()
     }) {
         Column(Modifier.align(Alignment.BottomStart).padding(start = Tv.SafeX, bottom = (Tv.CanvasHeight - bottom).dp).width(980.dp)) {
-            TvText(item.title, TvType.Title1.copy(lineBreak = LineBreak.Heading), Modifier.arriving(slot, TRAVEL) { 0f }, maxLines = 2)
-            // Films repeat their year here; it is in the metadata already.
-            val subtitle = item.subtitle?.takeIf { item.metadata?.contains(it) != true }
+            TvText(item.title, if (item.title.length > LONG_TITLE) LongTitleStyle else TitleStyle, Modifier.arriving(slot, 0f, TRAVEL), maxLines = 2)
+            // Films say their year or what is left here; both have their own place below.
+            val subtitle = item.subtitle?.takeIf { it != item.remaining && item.metadata?.contains(it) != true }
             if (subtitle != null) {
-                TvText(subtitle, TvType.Callout.copy(fontWeight = FontWeight.SemiBold), Modifier.padding(top = 8.dp).arriving(slot, TRAVEL) { 0.8f })
+                TvText(subtitle, SubtitleStyle, Modifier.padding(top = 8.dp).arriving(slot, 0.8f, TRAVEL))
             }
             item.metadata?.let {
-                TvText(it, TvType.Caption1, Modifier.padding(top = 8.dp).arriving(slot, TRAVEL) { 1.6f }, color = { Color(0xC4FFFFFF) })
+                TvText(it, TvType.Caption1, Modifier.padding(top = 8.dp).arriving(slot, 1.6f, TRAVEL), color = { Color(0xC4FFFFFF) })
             }
             item.description?.let {
                 TvText(
-                    it, TvType.Body.copy(lineBreak = LineBreak.Heading), Modifier.padding(top = 18.dp).width(860.dp).arriving(slot, TRAVEL) { 2.4f },
+                    it, DescriptionStyle, Modifier.padding(top = 18.dp).width(860.dp).arriving(slot, 2.4f, TRAVEL),
                     color = { Color(0xEBFFFFFF) }, maxLines = 3,
                 )
             }
             Row(
-                Modifier.padding(top = 28.dp).arriving(slot, TRAVEL) { 3.2f },
+                Modifier.padding(top = 28.dp).arriving(slot, 3.2f, TRAVEL),
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -72,13 +71,13 @@ internal fun ShelfHero(launcher: LauncherState, slot: Swap.Slot<CardState>) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Spacer(Modifier.size(24.dp).drawBehind { drawPlay(TvColors.Label) })
+                    PlayGlyph(24.dp)
                     val action = when {
                         item.isLive -> "Watch Live"
                         item.progress != null -> "Resume"
                         else -> "Play"
                     }
-                    TvText(action, TvType.Caption1.copy(fontWeight = FontWeight.SemiBold))
+                    TvText(action, ActionStyle)
                 }
                 item.progress?.let { ProgressBar(it, 180.dp) }
                 item.remaining?.let { TvText(it, TvType.Caption1) }
@@ -87,6 +86,14 @@ internal fun ShelfHero(launcher: LauncherState, slot: Swap.Slot<CardState>) {
     }
 }
 
+private val TitleStyle = TvType.Title1.copy(lineBreak = LineBreak.Heading)
+private val LongTitleStyle = TvType.Title2.copy(lineBreak = LineBreak.Heading)
+private val SubtitleStyle = TvType.Callout.copy(fontWeight = FontWeight.SemiBold)
+private val DescriptionStyle = TvType.Body.copy(lineBreak = LineBreak.Heading)
+private val ActionStyle = TvType.Caption1.copy(fontWeight = FontWeight.SemiBold)
+
+/** Characters that fit on two lines of [TitleStyle] with room to spare. */
+private const val LONG_TITLE = 36
 private const val CLEARANCE = 46f
 private const val TRAVEL = 44f
 private const val LEAVE_TRAVEL = 28f

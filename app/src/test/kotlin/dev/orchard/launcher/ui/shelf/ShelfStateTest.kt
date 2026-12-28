@@ -1,5 +1,7 @@
 package dev.orchard.launcher.ui.shelf
 
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TestMonotonicFrameClock
 import dev.orchard.launcher.BuiltIn
@@ -54,7 +56,8 @@ class ShelfStateTest {
             LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system)
         }
         launcher = LauncherState(services, backgroundScope + TestMonotonicFrameClock(backgroundScope))
-        runCurrent()
+        // Lets Home highlight its first app now instead of in the middle of a test.
+        repeat(3) { Snapshot.sendApplyNotifications(); runCurrent() }
         block()
     }
 
@@ -190,7 +193,28 @@ class ShelfStateTest {
         shelf.onKey(TvKey.PlayPause, KeyPhase.Click)
         val source = launcher.launchSource!!
         assertEquals("saltwater", source.key)
-        assertEquals("out of the second card, where it was", 530f, source.rect.left, 25f)
+        assertEquals("out of the second card", 530f, source.rect.left, 25f)
+    }
+
+    @Test fun titlesOpenFromWhereTheyAreDrawnFocusIncluded() = test {
+        show(FakeWorld.NUVIO)
+        shelf.enter()
+        launcher.home.immersion.snapTo(1f)
+        shelf.focusedCard!!.motion.focus.snapTo(1f)
+        shelf.focusedCard!!.motion.press.snapTo(1f)
+
+        shelf.onKey(TvKey.Select, KeyPhase.LongPress)
+        val card = Rect(ShelfMetrics.SafeX, ShelfMetrics.FullBottom - 231f, ShelfMetrics.SafeX + 410f, ShelfMetrics.FullBottom)
+        assertRect(card, scale = 1.1f, (launcher.topOverlay!!.overlay as Overlay.ContextMenu).anchor)
+        shelf.onKey(TvKey.Select, KeyPhase.Click)
+        assertRect(card, scale = 1.1f * 0.93f, launcher.launchSource!!.rect)
+    }
+
+    private fun assertRect(card: Rect, scale: Float, actual: Rect) {
+        assertEquals(card.center.x, actual.center.x, 0.5f)
+        assertEquals(card.center.y, actual.center.y, 0.5f)
+        assertEquals(card.width * scale, actual.width, 0.5f)
+        assertEquals(card.height * scale, actual.height, 0.5f)
     }
 
     @Test fun appsWithoutTitlesCannotBeEntered() = test {
@@ -229,9 +253,11 @@ class ShelfStateTest {
         loaded.clear()
         for (pkg in listOf(FakeWorld.YOUTUBE, "com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.spotify.tv.android")) show(pkg, wait = 85)
         assertEquals("only the page being left is still composed", 0, shelf.pages.slots.count { it.value.app.packageName != FakeWorld.NUVIO })
-        advanceTimeBy(1_000)
+        advanceTimeBy(700)
         assertEquals(listOf("Spotify"), loaded)
         assertEquals(listOf("Spotify"), shelf.pages.slots.map { it.value.app.label })
+        advanceTimeBy(1_000)
+        assertEquals("once at rest, what one step back would show", listOf("Spotify", "art:pv-coast"), loaded)
     }
 
     @Test fun enteringRightAfterAMoveDoesNotWaitForThePage() = test {

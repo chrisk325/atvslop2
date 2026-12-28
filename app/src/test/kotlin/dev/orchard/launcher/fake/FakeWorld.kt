@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.toArgb
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.model.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.math.cos
 import kotlin.math.sin
@@ -168,9 +169,19 @@ class FakeShelf : ShelfSource {
 class FakeArtwork : ArtworkLoader {
     private val thumbs = HashMap<String, ImageBitmap>()
     private val scenes = HashMap<String, SceneArt>()
-    override suspend fun thumbnail(uri: String, width: Int, height: Int): ImageBitmap = thumbs.getOrPut("$uri/$width/$height") { FakeArt.crop(FakeArt.scene(uri), width, height).asImageBitmap() }
+
+    /** What a slow network costs each picture, in ms. */
+    var latency = 0L
+
+    override suspend fun thumbnail(uri: String, width: Int, height: Int): ImageBitmap {
+        delay(latency)
+        return thumbs.getOrPut("$uri/$width/$height") { FakeArt.crop(FakeArt.scene(uri), width, height).asImageBitmap() }
+    }
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbs["$uri/$width/$height"]
-    override suspend fun scene(uri: String): SceneArt = scenes.getOrPut(uri) { make(uri, FakeArt.scene(uri)) }
+    override suspend fun scene(uri: String): SceneArt {
+        delay(latency)
+        return scenes.getOrPut(uri) { make(uri, FakeArt.scene(uri)) }
+    }
     override suspend fun appScene(app: AppInfo): SceneArt = scenes.getOrPut(app.id) {
         val bmp = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888)
         Canvas(bmp).drawRect(0f, 0f, 1280f, 720f, Paint().apply { shader = LinearGradient(0f, 0f, 1280f, 720f, app.art.accent.toArgb(), app.art.accentDeep.toArgb(), Shader.TileMode.CLAMP) })

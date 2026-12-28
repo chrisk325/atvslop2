@@ -56,7 +56,7 @@ internal fun PlainShelf(launcher: LauncherState, slot: Swap.Slot<ShelfPage>) {
                 .align(Alignment.TopCenter)
                 .offset(y = (if (prompt) 236 else 330).dp)
                 .width(1400.dp)
-                .arriving(slot) { 0f },
+                .arriving(slot, 0f),
         )
         if (prompt) AccessPrompt(launcher, slot)
     }
@@ -76,7 +76,7 @@ private fun BoxScope.AccessPrompt(launcher: LauncherState, slot: Swap.Slot<Shelf
         Modifier
             .align(Alignment.TopStart)
             .offset(PROMPT_X.dp, PROMPT_Y.dp)
-            .arriving(slot) { 1.5f }
+            .arriving(slot, 1.5f)
             .graphicsLayer {
                 val s = (1f + 0.06f * focus.value) * (1f - 0.05f * press.value)
                 scaleX = s
@@ -101,7 +101,7 @@ private fun BoxScope.AccessPrompt(launcher: LauncherState, slot: Swap.Slot<Shelf
         ) {
             Spacer(Modifier.size(56.dp).drawBehind { drawTitles(lerp(TvColors.Label, TvColors.OnFocus, fraction())) })
             Column {
-                TvText(TITLE, TvType.Body.copy(fontWeight = FontWeight.SemiBold), color = { lerp(TvColors.Label, TvColors.OnFocus, fraction()) })
+                TvText(TITLE, PromptStyle, color = { lerp(TvColors.Label, TvColors.OnFocus, fraction()) })
                 TvText(
                     "Allow access to your apps’ titles", TvType.Caption2,
                     color = { lerp(TvColors.Label.copy(alpha = 0.75f), TvColors.OnFocusSecondary, fraction()) },
@@ -112,6 +112,7 @@ private fun BoxScope.AccessPrompt(launcher: LauncherState, slot: Swap.Slot<Shelf
 }
 
 private const val TITLE = "Show Continue Watching here"
+private val PromptStyle = TvType.Body.copy(fontWeight = FontWeight.SemiBold)
 private const val PROMPT_WIDTH = 620f
 private const val PROMPT_X = (Tv.CanvasWidth - PROMPT_WIDTH) / 2
 private const val PROMPT_Y = 392f
