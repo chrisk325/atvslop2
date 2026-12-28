@@ -58,10 +58,10 @@ import dev.orchard.launcher.ui.settings.RemoteButton
 import dev.orchard.launcher.ui.settings.drawFocusPlate
 import dev.orchard.launcher.ui.settings.drawPicture
 import dev.orchard.launcher.ui.settings.softShadow
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlinx.coroutines.delay
 
 /** How far apart neighbouring pages are, in canvas points. */
 private const val PAGE = 1500f

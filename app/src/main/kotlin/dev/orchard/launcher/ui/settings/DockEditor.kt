@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -27,10 +29,11 @@ import androidx.compose.ui.zIndex
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.AppTile
 import dev.orchard.launcher.design.GlassSource
-import dev.orchard.launcher.design.LocalGlassSource
 import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
+import dev.orchard.launcher.design.canvasSize
+import dev.orchard.launcher.design.drawBlurred
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
@@ -157,12 +160,30 @@ private class DockMetrics(capacity: Int) {
     }
 }
 
+/** The wallpaper behind the preview. Always the same object, because glass redraws for state read in here but not for a new source. */
+@Stable
+private class PreviewScene : GlassSource {
+    var picture by mutableStateOf<ImageBitmap?>(null)
+    val reveal = Animatable(0f)
+
+    override fun DrawScope.drawScene() {
+        drawRect(TvColors.Panel, size = canvasSize())
+        picture?.let { drawBlurred(it, reveal.value) }
+    }
+}
+
 @Composable
-fun DockPreview(launcher: LauncherState, editor: DockEditor, scene: GlassSource?) {
+fun DockPreview(launcher: LauncherState, editor: DockEditor) {
     val capacity = launcher.dockCapacity
     val metrics = remember(capacity) { DockMetrics(capacity) }
     val dock = launcher.layout.dock
     LaunchedEffect(dock) { editor.arrange(dock) }
+    val behind = remember { PreviewScene() }
+    val wallpaper = rememberWallpaper(launcher, launcher.settings.wallpaper)
+    LaunchedEffect(wallpaper) {
+        behind.picture = wallpaper?.blurred ?: return@LaunchedEffect
+        behind.reveal.animateTo(1f, Motion.dissolve())
+    }
 
     val density = LocalDensity.current.density
     Box(Modifier.fillMaxSize().graphicsLayer { translationX = editor.shake.value * density }) {
@@ -170,7 +191,7 @@ fun DockPreview(launcher: LauncherState, editor: DockEditor, scene: GlassSource?
             Modifier
                 .offset(metrics.left.dp, metrics.top.dp)
                 .size((Tv.CanvasWidth - metrics.left * 2).dp, metrics.height.dp)
-                .glass(48.dp, origin = { Offset(metrics.left * density, metrics.top * density) }, source = scene ?: LocalGlassSource.current)
+                .glass(48.dp, origin = { Offset(metrics.left * density, metrics.top * density) }, source = behind)
                 .drawBehind {
                     val icon = Size(metrics.iconWidth.dp.toPx(), metrics.iconHeight.dp.toPx())
                     for (slot in 0 until capacity) drawRoundRect(
