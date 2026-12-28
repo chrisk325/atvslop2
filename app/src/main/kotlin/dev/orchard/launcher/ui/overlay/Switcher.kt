@@ -77,6 +77,9 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
     var pressed by mutableStateOf(false)
         private set
 
+    /** How far the front card is pressed in. */
+    internal val press = Animatable(0f)
+
     /** Px per point; set once laid out. */
     internal var density = 1f
 
@@ -103,7 +106,10 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
         when (phase) {
             KeyPhase.Press -> pressed = true
             KeyPhase.Release -> pressed = false
-            KeyPhase.Click -> if (closeAllFocused) closeAll() else open()
+            KeyPhase.Click -> {
+                pressed = false
+                if (closeAllFocused) closeAll() else open()
+            }
             else -> Unit
         }
         return true
@@ -111,7 +117,7 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
 
     private fun open() {
         val app = cards.getOrNull(index) ?: return
-        launcher.launch(app, SwitcherDeck.front.scaledBy(SwitcherDeck.PRESSED) * density, posters[app.id] ?: app.art.tile, SwitcherDeck.RADIUS * density)
+        launcher.launch(app, SwitcherDeck.front.scaledBy(mix(1f, SwitcherDeck.PRESSED, press.value)) * density, posters[app.id] ?: app.art.tile, SwitcherDeck.RADIUS * density)
         launcher.close(entry)
     }
 
@@ -171,6 +177,8 @@ fun Switcher(state: SwitcherState) {
     /** The place in the deck that is in front, in motion. */
     val position = remember { Animatable(state.index.toFloat()) }
     LaunchedEffect(state.index) { position.animateTo(state.index.toFloat(), Motion.reflow()) }
+    val pressed = state.pressed && !state.closeAllFocused
+    LaunchedEffect(pressed) { state.press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
     val inFront by remember { derivedStateOf { position.value.roundToInt() } }
 
     Box(Modifier.fillMaxSize()) {
@@ -192,7 +200,6 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
     val throwing = remember { Animatable(0f) }
     val focused = !thrown && slot == state.index && !state.closeAllFocused
     val attention = remember { Animatable(1f) }
-    val press = remember { Animatable(0f) }
     LaunchedEffect(slot, thrown) { if (!thrown) place.animateTo(slot.toFloat(), Motion.reflow()) }
     LaunchedEffect(thrown) {
         if (thrown) {
@@ -202,8 +209,6 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
         }
     }
     LaunchedEffect(state.closeAllFocused) { attention.animateTo(if (state.closeAllFocused) 0f else 1f, Motion.focusIn()) }
-    val pressed = focused && state.pressed
-    LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
 
     // Only the cards around the front can be seen; the rest of the deck costs no memory.
     val near = abs(slot - state.index) <= 2
@@ -237,7 +242,7 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
             val d = distance()
             val away = throwing.value
             val near01 = 1f - ramp(abs(d), 0f, 1f)
-            val s = SwitcherDeck.scale(d) * (1f - (1f - SwitcherDeck.PRESSED) * press.value) * mix(1f, mix(0.965f, 1f, attention.value), near01) * (1f - 0.1f * away)
+            val s = SwitcherDeck.scale(d) * (if (focused) mix(1f, SwitcherDeck.PRESSED, state.press.value) else 1f) * mix(1f, mix(0.965f, 1f, attention.value), near01) * (1f - 0.1f * away)
             scaleX = s
             scaleY = s
             translationX = (SwitcherDeck.offsetX(d) + (1f - arrival()) * 1700f) * density
@@ -265,10 +270,15 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
                     drawRoundRect(blank, cornerRadius = radius)
                 }
                 if (picture != null) with(picture) { draw(radius.x, developed.value) }
-                val shade = 0.42f * ramp(abs(distance()), 0f, 1f) + 0.12f * (1f - attention.value)
-                if (shade > 0.01f) drawRoundRect(Color.Black, cornerRadius = radius, alpha = shade)
                 drawRim(radius.x, alpha = 0.7f)
             }
+        )
+        // Cards further back are darker. In a layer of its own, so turning the deck re-records nothing.
+        Spacer(
+            Modifier.matchParentSize().graphicsLayer {
+                compositingStrategy = CompositingStrategy.ModulateAlpha
+                alpha = 0.42f * ramp(abs(distance()), 0f, 1f) + 0.12f * (1f - attention.value.coerceIn(0f, 1f))
+            }.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(SwitcherDeck.RADIUS * density)) }
         )
     }
 

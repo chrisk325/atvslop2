@@ -60,11 +60,12 @@ import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.NetworkState
 import dev.orchard.launcher.model.NowPlaying
 import dev.orchard.launcher.model.UiSound
+import dev.orchard.launcher.ui.shelf.formatTime
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import kotlin.math.abs
 
 /** Everything in Control Center that can have focus. */
 enum class Control { Sleep, Network, Bluetooth, Sound, Search, Screensaver, Timer, Settings, Memory, Previous, PlayPause, Next }
@@ -87,6 +88,9 @@ class ControlCenterState(val launcher: LauncherState, val entry: OverlayEntry) :
     var freed by mutableStateOf<Int?>(null)
         private set
     private var cleaning = false
+
+    /** Where focus came down from into the full-width memory row; going up again returns there. */
+    private var above = Control.Search
 
     /** The sleep timer page, while it is open. */
     internal var timerMenu by mutableStateOf<MenuStack?>(null)
@@ -133,12 +137,12 @@ class ControlCenterState(val launcher: LauncherState, val entry: OverlayEntry) :
         focus = when (key) {
             TvKey.Left -> line.getOrNull(line.indexOf(focus) - 1)
             TvKey.Right -> line.getOrNull(line.indexOf(focus) + 1)
-            TvKey.Up -> rows.getOrNull(row - 1)?.minByOrNull { ControlLayout.of(it).horizontalGapTo(ControlLayout.of(focus).center.x) }
+            TvKey.Up -> if (focus == Control.Memory) above else rows.getOrNull(row - 1)?.minByOrNull { ControlLayout.of(it).horizontalGapTo(ControlLayout.of(focus).center.x) }
             // Into the player from above: play/pause. Elsewhere the control starting at the same edge.
             else -> rows.getOrNull(row + 1)?.let { next ->
                 next.find { it == Control.PlayPause } ?: next.minByOrNull { if (ControlLayout.of(it).width > ControlLayout.of(focus).width) 0f else abs(ControlLayout.of(it).left - ControlLayout.of(focus).left) }
             }
-        } ?: return false
+        }?.also { if (it == Control.Memory && key == TvKey.Down) above = focus } ?: return false
         return true
     }
 
@@ -288,8 +292,8 @@ private fun Header(state: ControlCenterState) {
     val now by rememberMinute()
     val launcher = state.launcher
     Column(Modifier.offset((ControlLayout.PAD + 8).dp, 30.dp)) {
-        TvText(clockText(now, launcher.settings.clock24h), TvType.Title2)
-        TvText(dateText(now), TvType.Caption1, color = { TvColors.SecondaryLabel })
+        TvText(formatTime(now, launcher.settings.clock24h), TvType.Title2)
+        TvText(dateText(), TvType.Caption1, color = { TvColors.SecondaryLabel })
     }
     Box(Modifier.requiredWidth(ControlLayout.WIDTH.dp).offset(y = 58.dp), contentAlignment = Alignment.TopEnd) {
         TvText(

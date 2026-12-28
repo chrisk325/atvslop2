@@ -18,7 +18,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -48,14 +48,15 @@ import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.ShelfRowKind
+import dev.orchard.launcher.ui.shelf.formatTime
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 /** Drifting artwork and a large clock. Any button wakes the TV and does nothing else. */
 @Stable
@@ -120,16 +121,17 @@ fun Screensaver(state: ScreensaverState) {
         Modifier.fillMaxSize().graphicsLayer {
             compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = state.entry.presence.value.coerceIn(0f, 1f)
-        }.background(Color.Black).drawBehind {
-            val now = time.floatValue
-            previous?.let { drawSlide(it, now, 1f, still) }
-            current?.let { drawSlide(it, now, smooth(ramp(now, it.since, it.since + FADE_SECONDS)), still) }
-            drawRect(
-                Brush.linearGradient(
-                    0f to Color.Black.copy(alpha = 0.5f), 0.55f to Color.Transparent,
-                    start = Offset(0f, size.height), end = Offset(size.width * 0.45f, size.height * 0.2f),
-                )
+        }.background(Color.Black).drawWithCache {
+            val shade = Brush.linearGradient(
+                0f to Color.Black.copy(alpha = 0.5f), 0.55f to Color.Transparent,
+                start = Offset(0f, size.height), end = Offset(size.width * 0.45f, size.height * 0.2f),
             )
+            onDrawBehind {
+                val now = time.floatValue
+                previous?.let { drawSlide(it, now, 1f, still) }
+                current?.let { drawSlide(it, now, smooth(ramp(now, it.since, it.since + FADE_SECONDS)), still) }
+                drawRect(shade)
+            }
         }
     ) {
         Column(
@@ -141,8 +143,8 @@ fun Screensaver(state: ScreensaverState) {
             }
         ) {
             val now by rememberMinute()
-            TvText(clockText(now, launcher.settings.clock24h), ClockStyle, Modifier.padding(bottom = 2.dp))
-            TvText(dateText(now), TvType.Callout, Modifier.padding(start = 8.dp))
+            TvText(formatTime(now, launcher.settings.clock24h), ClockStyle, Modifier.padding(bottom = 2.dp))
+            TvText(dateText(), TvType.Callout, Modifier.padding(start = 8.dp))
         }
         // The caption belongs to the picture and changes with it.
         listOfNotNull(previous, current).forEach { slide ->

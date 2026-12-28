@@ -64,7 +64,7 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                     val s = 1f + approach * covered + 0.14f * zoom
                     scaleX = s
                     scaleY = s
-                    alpha = if (cover?.hidesBelow() == true || zoom >= 1f) 0f else 1f - 0.9f * zoom
+                    alpha = if (cover?.hidesBelow() == true || zoom >= 1f) 0f else 1f
                 }) {
                     if (launcher.ready) HomeScreen(launcher)
                 }

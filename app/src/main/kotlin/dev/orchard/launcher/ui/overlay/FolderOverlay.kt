@@ -65,6 +65,7 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.AppTile
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.TileMotion
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
@@ -80,9 +81,9 @@ import dev.orchard.launcher.model.addToFolder
 import dev.orchard.launcher.model.folder
 import dev.orchard.launcher.model.moveOutOfFolder
 import dev.orchard.launcher.model.renameFolder
+import kotlin.math.min
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlin.math.min
 
 /** An open folder: its apps, where focus is among them, renaming, and rearranging. */
 @Stable
@@ -113,6 +114,9 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
 
     /** Px per point; set once laid out. */
     internal var density = 1f
+
+    /** Each icon's focus and press, by app id. */
+    internal val motions = HashMap<String, TileMotion>()
     internal val geometry: FolderGeometry get() = FolderGeometry(apps.size, launcher.iconGrid.iconWidth)
 
     /** The first row on show. */
@@ -126,7 +130,11 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
                 when (phase) {
                     KeyPhase.Press -> pressed = true
                     KeyPhase.Release -> pressed = false
-                    KeyPhase.Click -> select()
+                    KeyPhase.Click -> {
+                        // Once an app is opening, the button's release no longer arrives here.
+                        pressed = false
+                        select()
+                    }
                     KeyPhase.LongPress -> openMenu()
                     else -> Unit
                 }
@@ -169,7 +177,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
         when {
             nameFocused -> beginRenaming()
             editing -> if (lifted == null) lift() else drop()
-            else -> apps.getOrNull(index)?.let { launcher.launch(it, tileRect(index)) }
+            else -> apps.getOrNull(index)?.let { launcher.launch(it, tileRect(index), pressed = motions[it.id]?.press?.value ?: 0f) }
         }
     }
 
@@ -271,6 +279,12 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
 internal class FolderGeometry(count: Int, iconWidth: Float) {
     val columns = count.coerceIn(1, MAX_COLUMNS)
     val rows = (count + columns - 1) / columns
+
+    /**
+     * The tile's small icons grow into place. A wider folder is arranged differently from its tile, so there the whole
+     * panel unfolds as one picture.
+     */
+    val unfolds = columns <= FolderMinis.COLUMNS
     private val tileWidth = min(iconWidth, 280f)
     private val tileHeight = tileWidth / Tv.IconAspect
     private val columnPitch = tileWidth + COLUMN_GAP
@@ -338,10 +352,10 @@ fun FolderOverlay(state: FolderState) {
 
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            // Steps forward and fades while one of its apps opens, like Home does.
+            // Steps forward while one of its apps opens, like Home does.
             val zoom = launcher.launchProgress.value
             compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = if (zoom >= 1f) 0f else 1f - 0.9f * zoom
+            alpha = if (zoom >= 1f) 0f else 1f
             val s = 1f + 0.14f * zoom
             scaleX = s
             scaleY = s
@@ -363,6 +377,7 @@ fun FolderOverlay(state: FolderState) {
                 }
                 .glass(FolderGeometry.RADIUS.dp, origin = { panel.value.topLeft * density }, refraction = 28.dp)
         )
+        FoldedTile(state, geometry, anchor, open) { panel.value }
         FolderName(state, geometry, anchor, open)
         Box(
             Modifier.fillMaxSize().drawWithContent {
@@ -380,6 +395,26 @@ fun FolderOverlay(state: FolderState) {
     }
 }
 
+/** The tile the folder opens from, which turns into the glass panel. */
+@Composable
+private fun FoldedTile(state: FolderState, geometry: FolderGeometry, anchor: Rect, open: () -> Float, panel: () -> Rect) {
+    // In a narrow folder the real icons already lie where the small ones were.
+    val apps = state.apps
+    val minis = remember(apps) { if (geometry.unfolds) emptyList() else apps.take(FolderMinis.COUNT).map { it.art.tile } }
+    Spacer(
+        Modifier.at(anchor).graphicsLayer {
+            val now = lerp(anchor, panel(), open())
+            transformOrigin = TransformOrigin(0f, 0f)
+            translationX = (now.left - anchor.left) * density
+            translationY = (now.top - anchor.top) * density
+            scaleX = now.width / anchor.width
+            scaleY = now.height / anchor.height
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = 1f - ramp(state.entry.presence.value, 0f, 0.3f)
+        }.drawBehind { drawFolderTile(minis) }
+    )
+}
+
 @Composable
 private fun FolderTile(
     state: FolderState, app: AppInfo, index: Int, geometry: FolderGeometry, anchor: Rect,
@@ -388,29 +423,30 @@ private fun FolderTile(
     val rest = geometry.tile(index)
     val place = remember { Animatable(rest.topLeft, Offset.VectorConverter) }
     LaunchedEffect(rest) { place.animateTo(rest.topLeft, Motion.reflow()) }
-    val focused = state.index == index && !state.nameFocused
+    // Focus lets go as the folder starts to close, so that its icon arrives as small as the others.
+    val focused = state.index == index && !state.nameFocused && !state.entry.closing
+    val motion = remember { state.motions.getOrPut(app.id) { TileMotion() } }
     val lifted = state.lifted == app.id
-    // In a narrow folder the tile's small icons grow into place. A wide one is arranged differently, so there the whole
-    // panel unfolds out of the tile as one picture.
-    val matches = geometry.columns <= FolderMinis.COLUMNS
 
     Box(
         Modifier.zIndex(if (lifted) 2f else if (focused) 1f else 0f).graphicsLayer {
             val here = Rect(place.value - Offset(0f, scroll()), rest.size)
-            val folded = if (matches) FolderMinis.rect(index, anchor) else here.mapped(geometry.panel, anchor)
-            val now = lerp(folded, here, open())
+            val folded = if (geometry.unfolds) FolderMinis.rect(index, anchor) else here.mapped(geometry.panel, anchor)
+            val p = open()
+            val grown = 1f + (Tv.FocusScale - 1f) * motion.focus.value
+            val now = lerp(folded, here, p).scaledBy(mix(1f / grown, 1f, ramp(p, 0f, 0.4f)))
             transformOrigin = TransformOrigin(0f, 0f)
             translationX = now.left * density
             translationY = now.top * density
             scaleX = now.width / here.width
             scaleY = now.height / here.height
             compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = ramp(state.entry.presence.value, 0f, if (matches) 0.1f else 0.25f)
+            alpha = if (geometry.unfolds) 1f else ramp(state.entry.presence.value, 0f, 0.25f)
         }
     ) {
         AppTile(
             art = app.art.tile, label = app.label, focused = focused, width = rest.width.dp, height = rest.height.dp,
-            pressed = focused && state.pressed, lifted = lifted, jiggle = wobble, jiggleSeed = index,
+            pressed = focused && state.pressed, lifted = lifted, jiggle = wobble, jiggleSeed = index, motion = motion,
         )
     }
 }

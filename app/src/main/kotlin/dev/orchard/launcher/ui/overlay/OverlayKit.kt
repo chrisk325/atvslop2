@@ -15,8 +15,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
@@ -27,12 +29,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.model.ArtworkLoader
-import kotlinx.coroutines.delay
+import dev.orchard.launcher.ui.shelf.LocalWallClock
 import java.text.SimpleDateFormat
+import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /** The canvas in points. Overlays lay out in points and convert only at the edges, where anchors arrive in px. */
 internal val Canvas = Rect(0f, 0f, Tv.CanvasWidth, Tv.CanvasHeight)
@@ -92,13 +96,26 @@ internal fun rememberThumbnail(artwork: ArtworkLoader, uri: String?, size: IntSi
 
 /** The current time, renewed on every full minute. */
 @Composable
-internal fun rememberMinute(): State<Date> = produceState(Date()) {
-    while (true) {
-        delay(max(500L, 60_000L - System.currentTimeMillis() % 60_000L))
-        value = Date()
+internal fun rememberMinute(): State<LocalTime> {
+    val clock = LocalWallClock.current
+    return produceState(clock.now(), clock) {
+        while (true) {
+            delay(max(500L, 60_000L - System.currentTimeMillis() % 60_000L))
+            value = clock.now()
+        }
     }
 }
 
-internal fun clockText(date: Date, is24h: Boolean): String = SimpleDateFormat(if (is24h) "HH:mm" else "h:mm", Locale.getDefault()).format(date)
+internal fun dateText(): String = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date())
 
-internal fun dateText(date: Date): String = SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(date)
+/** The light on a focused tile of [size], as FocusTile paints it once the tile has come to rest. */
+internal class Gloss(private val size: Size) {
+    private val brush = ShaderBrush(
+        RadialGradientShader(
+            Offset(size.width / 2, size.height * -0.12f), size.width * 0.62f,
+            listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.10f), Color.Transparent), listOf(0f, 0.5f, 1f),
+        )
+    )
+
+    fun DrawScope.draw(radius: Float, alpha: Float = 1f) = drawRoundRect(brush, size = this@Gloss.size, cornerRadius = CornerRadius(radius), alpha = alpha)
+}

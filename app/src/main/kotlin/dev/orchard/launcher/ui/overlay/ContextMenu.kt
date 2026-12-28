@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
@@ -70,10 +71,10 @@ import dev.orchard.launcher.model.moveOutOfFolder
 import dev.orchard.launcher.model.placeInDock
 import dev.orchard.launcher.model.placeInGrid
 import dev.orchard.launcher.model.wrapInFolder
+import dev.orchard.launcher.ui.shelf.ShelfMetrics
+import java.util.UUID
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import java.util.UUID
-import kotlin.math.abs
 
 /** The menu that springs out of a held icon, folder or title. */
 @Stable
@@ -219,7 +220,7 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
 
     internal companion object {
         /** Corner radius of a focused Top Shelf card, in points. */
-        const val TITLE_CORNER = 24f
+        const val TITLE_CORNER = ShelfMetrics.CardCorner * ShelfMetrics.CardScale
     }
 }
 
@@ -294,12 +295,14 @@ fun ContextMenu(state: ContextMenuState) {
 /** A page of a pushed stack: [offset] is how many levels it is ahead of (+) or behind (-) the one being shown. */
 internal fun GraphicsLayerScope.pushed(offset: Float, width: Float) {
     compositingStrategy = CompositingStrategy.ModulateAlpha
-    translationX = offset * width * density * (if (offset > 0f) 0.6f else 0.35f)
-    alpha = 1f - ramp(abs(offset), 0f, 0.8f)
+    translationX = offset * width * density * (if (offset > 0f) 0.8f else 0.35f)
+    // The old page is nearly gone before the new one is readable; two lists on top of each other are a mess.
+    alpha = 1f - if (offset > 0f) ramp(offset, 0.1f, 0.65f) else ramp(-offset, 0f, 0.5f)
 }
 
 @Composable
 private fun HeldTile(state: ContextMenuState, anchor: Rect) {
+    val density = LocalDensity.current.density
     val launcher = state.launcher
     val target = state.overlay.target
     val art: DrawScope.() -> Unit
@@ -320,7 +323,6 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
             art = { drawFolderTile(minis) }
         }
         is MenuTarget.Title -> {
-            val density = LocalDensity.current.density
             val image = rememberThumbnail(launcher.services.artwork, target.item.artUri, IntSize((anchor.width * density).toInt(), (anchor.height * density).toInt()))
             state.titleArt = image
             val rounded = remember(image) { image?.let(::RoundedImage) }
@@ -328,13 +330,17 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
             art = { if (rounded != null) with(rounded) { draw(corner * density) } else drawRoundRect(Color(0xFF3A3A40), cornerRadius = CornerRadius(corner * density)) }
         }
     }
+    // The long press that opened the menu lets the tile spring back up.
+    val press = remember { Animatable(1f) }
+    LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
+    val gloss = remember { Gloss(Size(anchor.width * density, anchor.height * density)) }
     Box(
         Modifier.at(anchor).graphicsLayer {
             val p = state.entry.presence.value
             compositingStrategy = CompositingStrategy.ModulateAlpha
             // Once the app opens, the zoom draws the icon.
-            alpha = if (launcher.launchSource != null) 0f else if (state.uprooted) ramp(p, 0f, 0.8f) else 1f
-            val s = if (state.uprooted) mix(0.7f, HELD_SCALE, p) else mix(1f, HELD_SCALE, p)
+            alpha = if (launcher.launchSource != null) 0f else if (state.uprooted) ramp(p, 0f, 0.8f) else if (target is MenuTarget.Title) ramp(p, 0f, 0.3f) else 1f
+            val s = (if (state.uprooted) mix(0.7f, HELD_SCALE, p) else mix(1f, HELD_SCALE, p)) * (1f - PRESS_DEPTH * press.value)
             scaleX = s
             scaleY = s
         }
@@ -346,7 +352,10 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
                 translationY = 14f * density
             }.drawBehind { drawTileShadow(corner * density) }
         )
-        Spacer(Modifier.matchParentSize().drawBehind { art() })
+        Spacer(Modifier.matchParentSize().drawBehind {
+            art()
+            with(gloss) { draw(corner * density * 1.12f) }
+        })
         if (label != null) {
             TvText(
                 label, TvType.Body, align = TextAlign.Center,
@@ -389,9 +398,11 @@ internal object FolderMinis {
     }
 }
 
+/** A focused folder as Home shows it. */
 internal fun DrawScope.drawFolderTile(minis: List<ImageBitmap>) {
     val radius = size.height * Tv.IconCorner
-    drawRoundRect(Color(0x47FFFFFF), cornerRadius = CornerRadius(radius))
+    drawRoundRect(Color(0xB3B9B9C0), cornerRadius = CornerRadius(radius))
+    drawRoundRect(Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x33FFFFFF))), cornerRadius = CornerRadius(radius))
     drawRim(radius)
     val tile = Rect(Offset.Zero, size)
     minis.take(FolderMinis.COUNT).forEachIndexed { i, image ->

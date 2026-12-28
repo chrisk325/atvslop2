@@ -182,7 +182,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         val key = focusKey ?: return
         val from = rectOf(key) ?: destinationOf(key) ?: return
         when (val node = shown.nodeAt(slot)) {
-            is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from) }
+            is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from, pressed = tiles[key]?.motion?.press?.value ?: 0f) }
             is GridNode.Folder -> launcher.open(Overlay.Folder(node.folderId, from))
             null -> Unit
         }
@@ -554,6 +554,13 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     // endregion
 
     // region Drawing
+
+    /** 1 at rest; 0 once the overlay of an open folder has taken over from its tile. */
+    internal fun inPlace(tile: HomeTile): Float {
+        if (!tile.isFolder) return 1f
+        val open = launcher.overlays.firstOrNull { "folder:${(it.overlay as? Overlay.Folder)?.folderId}" == tile.key } ?: return 1f
+        return 1f - (open.presence.value / 0.15f).coerceIn(0f, 1f)
+    }
 
     /** Canvas px per point. */
     internal var density = 1f

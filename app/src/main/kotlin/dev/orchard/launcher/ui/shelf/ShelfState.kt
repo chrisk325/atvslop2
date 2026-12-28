@@ -142,7 +142,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         val card = page.row?.focused ?: return services.system.requestTvListingsPermission()
         // The screen-sized artwork is usually on stage already and stays sharp while the card grows.
         val sharp = titleScene?.takeIf { it.key == stage.current?.key && card.item.aspect == ShelfAspect.Wide }?.sharp
-        launcher.openTitle(card.item, sharp ?: card.art, rectOf(card), ShelfMetrics.CardCorner * density * scaleOf(card))
+        launcher.openTitle(card.item, sharp ?: card.art, rectOf(card), ShelfMetrics.CardCorner * density * scaleOf(card), card.motion.press.value)
     }
 
     private fun openMenu(page: ShelfPage) {

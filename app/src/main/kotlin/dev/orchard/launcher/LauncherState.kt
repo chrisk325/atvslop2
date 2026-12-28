@@ -117,6 +117,8 @@ class LaunchSource(
     val corner: Float,
     val accent: Color,
     val accentDeep: Color,
+    /** How far the tile was pressed in when it was let go, 0..1; the zoom springs back from there. */
+    val pressed: Float = 0f,
 )
 
 /** The launcher's single source of truth. UI state holders hang off it and talk to each other through it. */
@@ -160,6 +162,10 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
     val launchProgress = Animatable(0f)
     private var launchJob: Job? = null
     private var away = false
+
+    /** The app has been asked to open; from here on only leaving it brings Home back. */
+    private var started = false
+    private var returning = false
     private var serial = 0
     private var lastHomePress = 0L
 
@@ -217,33 +223,38 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
     // region Leaving and coming back
 
     /** Opens an app out of the tile at [from] (canvas px), or out of any other [image] of it. */
-    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = app.art.tile, corner: Float = from.height * CornerFraction) {
+    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = app.art.tile, corner: Float = from.height * CornerFraction, pressed: Float = 0f) {
         if (app.id == BuiltIn.Settings) {
             open(Overlay.Settings(from))
             return
         }
-        depart(LaunchSource(app.id, image, from, corner, app.art.accent, app.art.accentDeep)) {
+        depart(LaunchSource(app.id, image, from, corner, app.art.accent, app.art.accentDeep, pressed)) {
             services.system.launchApp(app).also { if (it) services.recents.record(app.id) }
         }
     }
 
     /** Plays or opens a Top Shelf title out of its card. */
-    fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float) {
+    fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float, pressed: Float = 0f) {
         val app = appForPackage(item.packageName)
         val accent = app?.art?.accent ?: Color.DarkGray
-        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black)) {
+        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black, pressed)) {
             services.system.openShelfItem(item, app).also { if (it && app != null) services.recents.record(app.id) }
         }
     }
 
     private fun depart(source: LaunchSource, start: () -> Boolean) {
-        if (launchSource != null) return
+        if (launchSource != null && !returning) return
         services.system.playSound(UiSound.Select)
+        launchJob?.cancel()
         launchSource = source
+        started = false
+        returning = false
         launchJob = scope.launch {
+            launchProgress.snapTo(0f)
             launch { launchProgress.animateTo(1f, if (settings.reduceMotion) Motion.fade(160) else Motion.launch()) }
             // Start the app while the zoom is still settling, so its window is ready when the zoom ends.
             snapshotFlow { launchProgress.value }.first { it > 0.8f }
+            started = true
             if (!start()) {
                 comeBack()
                 return@launch
@@ -256,8 +267,17 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
 
     private suspend fun comeBack() {
         if (launchSource == null) return
+        returning = true
         launchProgress.animateTo(0f, Motion.launch())
         launchSource = null
+        returning = false
+    }
+
+    /** Back or Home while an icon is still growing takes it back, unless its app is already on the way. */
+    private fun cancelLaunch() {
+        if (started || returning) return
+        launchJob?.cancel()
+        launchJob = scope.launch { comeBack() }
     }
 
     fun onPause() {
@@ -283,6 +303,7 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
         lastHomePress = now
         lastInput = now
         when {
+            launchSource != null && !returning -> cancelLaunch()
             topOverlay?.overlay == Overlay.Onboarding -> Unit
             double -> { closeAll(); open(Overlay.Switcher) }
             topOverlay != null -> closeAll()
@@ -294,7 +315,11 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
 
     override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
         lastInput = SystemClock.uptimeMillis()
-        if (launchSource != null) return true
+        // Home takes keys again just before an app has shrunk all the way back into its icon.
+        if (launchSource != null && !(returning && launchProgress.value < 0.12f)) {
+            if (key == TvKey.Back && phase == KeyPhase.Click) cancelLaunch()
+            return true
+        }
         val move = isMove(key, phase)
         if (move) hint.moving(key)
 
