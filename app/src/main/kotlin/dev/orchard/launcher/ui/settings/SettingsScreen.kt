@@ -15,16 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.LineBreak
@@ -34,13 +31,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.orchard.launcher.BuiltIn
-import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.LocalGlassTier
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
-import dev.orchard.launcher.design.drawBlurred
 
 private const val LIST_X = 980f
 private const val LIST_WIDTH = 860f
@@ -124,13 +119,7 @@ private fun PageView(state: SettingsState, page: PageEntry) {
     }) {
         TvText(page.page.title, TvType.Title2, Modifier.offset(y = 72.dp).width(Tv.CanvasWidth.dp), align = TextAlign.Center)
         SettingsList(state, page)
-        if (page.id == PageId.TopRow) {
-            val scene = rememberWallpaper(state.launcher, state.launcher.settings.wallpaper)
-            val source = remember(scene) {
-                scene?.let { object : GlassSource { override fun DrawScope.drawScene() = drawBlurred(it.blurred) } }
-            }
-            DockPreview(state.launcher, state.dock, source)
-        }
+        if (page.id == PageId.TopRow) DockPreview(state.launcher, state.dock)
     }
 }
 
