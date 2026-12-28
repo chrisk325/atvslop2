@@ -7,6 +7,7 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.orchard.launcher.design.TileBaker
@@ -19,6 +20,20 @@ internal object FolderArt {
     private const val COLUMNS = 3
     private const val GAP = 15f
     private const val PAD_Y = 23f
+    private const val ICON_H = (TileBaker.HEIGHT - 2 * PAD_Y - (COLUMNS - 1) * GAP) / COLUMNS
+    private const val ICON_W = ICON_H * Tv.IconAspect
+    private const val LEFT = (TileBaker.WIDTH - COLUMNS * ICON_W - (COLUMNS - 1) * GAP) / 2
+
+    /** Size of an icon in the folder relative to the folder's own tile. */
+    const val SCALE = ICON_H / TileBaker.HEIGHT
+
+    private fun x(index: Int) = LEFT + index % COLUMNS * (ICON_W + GAP)
+    private fun y(index: Int) = PAD_Y + index / COLUMNS * (ICON_H + GAP)
+
+    /** From the folder's centre to that of its icon number [index], in fractions of the tile's width and height. */
+    fun offset(index: Int): Offset = index.coerceIn(0, SHOWN - 1).let {
+        Offset((x(it) + ICON_W / 2) / TileBaker.WIDTH - 0.5f, (y(it) + ICON_H / 2) / TileBaker.HEIGHT - 0.5f)
+    }
 
     /** Call off the main thread. */
     fun bake(icons: List<ImageBitmap>): ImageBitmap {
@@ -29,15 +44,10 @@ internal object FolderArt {
         canvas.drawRect(0f, 0f, w, h, Paint().apply {
             shader = LinearGradient(0f, 0f, 0f, h, Color.argb(0x4D, 255, 255, 255), Color.argb(0x33, 255, 255, 255), Shader.TileMode.CLAMP)
         })
-        val iconH = (h - 2 * PAD_Y - 2 * GAP) / COLUMNS
-        val iconW = iconH * Tv.IconAspect
-        val left = (w - COLUMNS * iconW - (COLUMNS - 1) * GAP) / 2
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         icons.take(SHOWN).forEachIndexed { i, icon ->
-            val x = left + i % COLUMNS * (iconW + GAP)
-            val y = PAD_Y + i / COLUMNS * (iconH + GAP)
-            val small = shrink(icon.asAndroidBitmap(), iconW)
-            canvas.drawBitmap(small, null, RectF(x, y, x + iconW, y + iconH), paint)
+            val small = shrink(icon.asAndroidBitmap(), ICON_W)
+            canvas.drawBitmap(small, null, RectF(x(i), y(i), x(i) + ICON_W, y(i) + ICON_H), paint)
             small.recycle()
         }
         return TileBaker.round(flat).also { flat.recycle() }.toGpu()

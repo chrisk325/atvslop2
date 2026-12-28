@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.glass
@@ -63,6 +64,7 @@ private fun DockPane(home: HomeState) {
     if (!present) return
     Box(
         Modifier
+            .zIndex(-2f)
             .offset(HomeGeometry.PANE_LEFT.dp, geometry.dockTop.dp)
             .size(HomeGeometry.PANE_WIDTH.dp, geometry.dockHeight.dp)
             .graphicsLayer {

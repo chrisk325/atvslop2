@@ -32,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.random.Random
 
 /** Focus and edit mode through the remote, against the composed screen but without taking pictures. */
 @RunWith(RobolectricTestRunner::class)
@@ -151,7 +152,7 @@ class HomeStateTest {
         film.run(1000)
         rule.runOnUiThread { film.launcher.home.returnToTop(); listOf(KeyPhase.Press, KeyPhase.Click).forEach { film.launcher.onKey(Select, it) } }
         assertEquals("app0", film.launcher.launchSource?.key)
-        assertEquals(732f, film.launcher.launchSource!!.rect.top)
+        assertEquals(726f, film.launcher.launchSource!!.rect.top)
     }
 
     @Test fun editingCanEndAsItBegins() {
@@ -247,7 +248,7 @@ class HomeStateTest {
     @Test fun rectOfFollowsThePage() {
         many(60)
         film.run(1500)
-        assertEquals(Rect(80f, 732f, 400f, 924f), home.rectOf("app0"))
+        assertEquals(Rect(80f, 726f, 400f, 918f), home.rectOf("app0"))
         press(Down); film.run(1500)
         assertEquals(444f, home.rectOf("app5")!!.top)
         assertEquals("centred in its pane while nothing in it is named", 152f, home.rectOf("app0")!!.top)
@@ -277,6 +278,49 @@ class HomeStateTest {
         world.settings.update { it.copy(columns = 5) }; film.run(200)
         press(Down); assertEquals("x", focused)
         press(Right); assertEquals("f", focused)
+    }
+
+    /** Whatever is pressed, however fast and in the middle of whichever animation, everything ends up in its place. */
+    @Test fun anyPressesAtAnySpeedSettle() {
+        given("abcde|fghFijkGlmnopqr")
+        // Without titles there would be no Top Shelf to run in and out of.
+        val titles = world.shelf.shelves.value.getValue(FakeWorld.NUVIO)
+        world.shelf.shelves.value = listOf("a", "b", "c", "f", "k").associate { "pkg.$it" to titles.copy(packageName = "pkg.$it") }
+        val before = world.layout.layout.value!!
+        val random = Random(7)
+        var merges = 0
+        var immersions = 0
+        val keys = listOf(Up, Down, Left, Right, Up, Down, Left, Right, Select, Select, PlayPause, Back)
+        repeat(6) { round ->
+            repeat(70) {
+                val key = keys.random(random)
+                film.ui {
+                    if (random.nextInt(25) == 0) home.composed.randomOrNull(random)?.let { home.beginEditing(it.key) }
+                    home.onKey(key, KeyPhase.Press)
+                    home.onKey(key, if (random.nextInt(6) == 0) KeyPhase.LongPress else KeyPhase.Click)
+                    home.onKey(key, KeyPhase.Release)
+                }
+                if (home.mergeTarget != null) merges++
+                if (home.immersion.value > 0f) immersions++
+                film.run(random.nextInt(8) * 16)
+            }
+            film.ui { home.returnToTop(); closeAll() }
+            film.run(2_600)
+            val layout = world.layout.layout.value!!
+            val keysThere = layout.dock + layout.grid.map { it.key }
+            assertEquals("round $round", keysThere.sorted(), home.composed.map { it.key }.sorted())
+            assertEquals(0f, home.scroll.value, 0f)
+            assertEquals(0f, home.immersion.value, 0f)
+            for (tile in home.composed) {
+                assertEquals(tile.key, tile.target, tile.position.value)
+                assertEquals(tile.key, listOf(1f, 1f, 0f), listOf(tile.presence.value, tile.size.value, tile.wrap.value))
+                assertFalse(tile.key, tile.crossing || tile.leaving || tile.wrapped || tile.lifted || tile.hovering)
+            }
+            assertNotNull(focused)
+        }
+        val after = world.layout.layout.value!!
+        assertTrue("merges $merges, immersions $immersions", merges > 0 && immersions > 0)
+        assertTrue("$after", after.dock != before.dock && after.grid.count { it is GridNode.Folder } != 2)
     }
 
     @Test fun animationsDoNotRecompose() {

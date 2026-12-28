@@ -41,7 +41,9 @@ private class Hint(val button: Button, val text: String)
 private enum class HintSet(vararg val hints: Hint) {
     Idle(Hint(Button.Select, "Move"), Hint(Button.Select, "Hold for More"), Hint(Button.Back, "Done")),
     Carrying(Hint(Button.Select, "Drop"), Hint(Button.PlayPause, "Make a Folder"), Hint(Button.Back, "Done")),
-    Merging(Hint(Button.Select, "Add to Folder"), Hint(Button.Back, "Cancel")),
+    CarryingFolder(Hint(Button.Select, "Drop"), Hint(Button.Back, "Done")),
+    Forming(Hint(Button.Select, "Create Folder"), Hint(Button.Back, "Cancel")),
+    Joining(Hint(Button.Select, "Add to Folder"), Hint(Button.Back, "Cancel")),
 }
 
 /** What the remote does in edit mode: a glass bar that slides in from the bottom. */
@@ -64,7 +66,11 @@ internal fun EditHints(home: HomeState) {
             }
             .glass(radius = (HEIGHT / 2).dp, origin = { Offset(x, TOP + drop()) * home.density }, tint = GlassTint.Thick)
     ) {
-        val current = if (home.mergeTarget != null) HintSet.Merging else if (home.carried != null) HintSet.Carrying else HintSet.Idle
+        val current = when {
+            home.mergeTarget != null -> if (home.isFolder(home.mergeTarget)) HintSet.Joining else HintSet.Forming
+            home.carried != null -> if (home.isFolder(home.carried)) HintSet.CarryingFolder else HintSet.Carrying
+            else -> HintSet.Idle
+        }
         HintSet.entries.forEach { set -> HintRow(set, shown = set == current) }
     }
 }
