@@ -130,7 +130,7 @@ class FakeShelf : ShelfSource {
         ShelfRow("cw", "Continue Watching", ShelfRowKind.ContinueWatching, listOf(
             ep("northlight", FakeWorld.NUVIO, "Northlight", "S2 E4 · The Crossing", 0.62f, "18 min left", "Drama · 2025 · 48 min", "With the pass closing behind them, Ines has one night to bring the survey team across the ice."),
             ep("saltwater", FakeWorld.NUVIO, "Saltwater", "S1 E7 · Low Tide", 0.28f, "35 min left", "Mystery · 2024 · 51 min", "A name on a harbour ledger leads Tomas back to the island he swore he would never see again."),
-            ep("redmesa", FakeWorld.NUVIO, "Red Mesa", "1h 12m left", 0.41f, "1 h 12 min left", "Adventure · 2023 · 2 h 4 min", "Two rival geologists get one shot at a canyon that is not on any map."),
+            ep("redmesa", FakeWorld.NUVIO, "Red Mesa", "2023", 0.41f, "1 h 12 min left", "Adventure · 2023 · 2 h 4 min", "Two rival geologists get one shot at a canyon that is not on any map."),
             ep("aurora", FakeWorld.NUVIO, "The Long Aurora", "S3 E1 · Solstice", 0.08f, "44 min left", "Sci-Fi · 2025 · 47 min", "The sky has not gone dark for ninety days, and Station Nine has stopped answering."),
             ep("neon", FakeWorld.NUVIO, "Neon Harbor", "S1 E3 · Signal", 0.85f, "7 min left", "Thriller · 2024 · 44 min", "A dropped call, a missing courier, and forty blocks of rain between them."),
         )),
@@ -201,6 +201,7 @@ class FakeNowPlaying : NowPlayingSource {
 class FakeSystem : SystemActions {
     val log = mutableListOf<String>()
     var default = false
+    var network = NetworkState.Wifi
     private fun did(what: String): Boolean { log += what; return true }
     override fun launchApp(app: AppInfo) = did("launch:${app.packageName}")
     override fun openShelfItem(item: ShelfItem, app: AppInfo?) = did("title:${item.id}")
@@ -223,7 +224,7 @@ class FakeSystem : SystemActions {
     override fun openPowerMenu() = did("power")
     override fun memory() = 1740 to 2914
     override fun freeMemory(): Int { did("free"); return 312 }
-    override fun networkState() = NetworkState.Wifi
+    override fun networkState() = network
     override fun deviceName() = "Living Room"
     override fun playSound(sound: UiSound) { log += "sound:$sound" }
 }
