@@ -13,6 +13,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -37,17 +38,40 @@ internal object IconPainter {
     private const val GLYPH_HEIGHT = 0.6f
     private const val GLYPH_WIDTH = 0.64f
 
+    /** Narrower than this and it is an icon, not a banner. */
+    private const val SQUARISH = 1.3f
+
     /** An adaptive icon layer is 108 units wide, of which a launcher shows the middle 72. */
     private const val LAYER = 108
     private const val VIEWPORT = 72
 
-    fun paint(canvas: Canvas, banner: Drawable?, icon: Drawable?) {
+    /** [art] is a banner or an icon; which one shows in its shape. */
+    fun paint(canvas: Canvas, art: Drawable) {
+        val square = art.intrinsicWidth > 0 && art.intrinsicWidth < art.intrinsicHeight * SQUARISH
         when {
-            banner != null -> paintBanner(canvas, banner)
-            icon is AdaptiveIconDrawable -> paintAdaptive(canvas, icon)
-            icon != null -> paintSquare(canvas, icon)
-            else -> fill(canvas, 0xFF48484D.toInt(), 0xFF2A2A2E.toInt())
+            art is AdaptiveIconDrawable -> paintAdaptive(canvas, art)
+            // Some apps put their square icon in the banner slot.
+            square -> paintSquare(canvas, art)
+            else -> paintBanner(canvas, art)
         }
+    }
+
+    fun paintBlank(canvas: Canvas) = fill(canvas, 0xFF48484D.toInt(), 0xFF2A2A2E.toInt())
+
+    /** For an app without any usable artwork: its initial, on a colour of its own. */
+    fun paintLetter(canvas: Canvas, label: String, seed: Int, font: Typeface) {
+        val hue = (seed and 0xFFFF) % 360f
+        fill(canvas, ColorUtils.HSLToColor(floatArrayOf(hue, 0.42f, 0.46f)), ColorUtils.HSLToColor(floatArrayOf(hue, 0.5f, 0.27f)))
+        val letter = label.trim().ifEmpty { "?" }.let { it.substring(0, it.offsetByCodePoints(0, 1)) }.uppercase()
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = font
+            fontVariationSettings = "'wght' 600"
+            textSize = H * 0.58f
+            textAlign = Paint.Align.CENTER
+            color = Color.WHITE
+        }
+        val bounds = Rect().also { paint.getTextBounds(letter, 0, letter.length, it) }
+        canvas.drawText(letter, W / 2, H / 2 - bounds.exactCenterY(), paint)
     }
 
     // region Banners
@@ -55,8 +79,6 @@ internal object IconPainter {
     private fun paintBanner(canvas: Canvas, banner: Drawable) {
         val sized = banner.intrinsicWidth > 0 && banner.intrinsicHeight > 0
         val ratio = if (sized) banner.intrinsicWidth / banner.intrinsicHeight.toFloat() else W / H
-        // Some apps put their square icon in the banner slot.
-        if (ratio < 1.3f) return paintSquare(canvas, banner)
         if (ratio > 2.4f) return paintWordmark(canvas, banner.render(W.toInt(), (W / ratio).roundToInt()))
 
         val height = max(H, W / ratio)
@@ -76,7 +98,7 @@ internal object IconPainter {
     private fun paintWordmark(canvas: Canvas, art: Bitmap) {
         val ink = Ink(art)
         paintPlate(canvas, ink)
-        val box = opaqueBox(art, 24) ?: return
+        val box = requireNotNull(opaqueBox(art, 24)) { "Empty banner" }
         val scale = min(W * 0.76f / box.width(), H * 0.56f / box.height())
         drawCentred(canvas, art, box, scale)
         art.recycle()
@@ -125,7 +147,8 @@ internal object IconPainter {
     private fun paintFlat(canvas: Canvas, art: Bitmap) {
         val box = opaqueBox(art, 160)
         when {
-            box == null -> fill(canvas, 0xFF48484D.toInt(), 0xFF2A2A2E.toInt())
+            // Entirely transparent.
+            box == null -> throw IllegalArgumentException("Empty icon")
             !isPlate(art, box) -> {
                 paintPlate(canvas, Ink(art))
                 drawCentred(canvas, art, box, min(H * GLYPH_HEIGHT / box.height(), W * GLYPH_WIDTH / box.width()))

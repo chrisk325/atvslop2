@@ -8,6 +8,8 @@ import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Canvas
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -15,6 +17,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.PackageInfoCompat
 import dev.orchard.launcher.BuiltIn
+import dev.orchard.launcher.R
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.AppSource
@@ -51,6 +54,8 @@ class InstalledApps(
 
         /** Stands in for [app] during a very first start. */
         var stand: AppInfo? = null
+
+        fun sameAs(other: Slot) = stamp == other.stamp && isTv == other.isTv && removable == other.removable
     }
 
     private val packages: PackageManager = context.packageManager
@@ -63,6 +68,7 @@ class InstalledApps(
 
     init {
         scope.launch(Dispatchers.Default) {
+            restore()
             scan()
             for (signal in rescans) {
                 // Installs and icon changes come as bursts of broadcasts.
@@ -94,6 +100,19 @@ class InstalledApps(
         ContextCompat.registerReceiver(context, receiver, otherEvents, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
+    /** Shows the apps as they were last time. The package manager, slow to answer while a TV boots, then only corrects it. */
+    private suspend fun restore() {
+        val locale = locale()
+        val known = cache.all().filterValues { it.stamp == BUILT_IN || it.stamp.endsWith("/$locale") }.map { (id, entry) ->
+            Slot(id, entry.stamp, entry.packageName, null, entry.isTv, entry.removable, entry.installedAt)
+        }
+        coroutineScope { known.forEach { slot -> launch(bakery) { recall(slot) } } }
+        val ready = known.filter { it.app != null }
+        if (ready.none { it.id != BuiltIn.Settings }) return
+        slots = ready.associateBy { it.id }
+        publish(ready)
+    }
+
     private suspend fun scan() {
         val found = try {
             find()
@@ -105,7 +124,7 @@ class InstalledApps(
             return
         }
         // Unchanged apps keep their AppInfo, and with it their place on screen without a redraw.
-        val next = found.associate { slot -> slot.id to (slots[slot.id]?.takeIf { it.stamp == slot.stamp } ?: slot) }
+        val next = found.associate { slot -> slot.id to (slots[slot.id]?.takeIf { it.sameAs(slot) } ?: slot) }
         slots = next
         coroutineScope {
             next.values.filter { it.app == null }.map { slot -> launch(bakery) { recall(slot) } }.joinAll()
@@ -133,7 +152,7 @@ class InstalledApps(
     // region Finding apps
 
     private fun find(): List<Slot> {
-        val locale = context.resources.configuration.locales.toLanguageTags()
+        val locale = locale()
         val tv = launchers(Intent.CATEGORY_LEANBACK_LAUNCHER)
         val tvPackages = tv.mapTo(HashSet()) { it.packageName }
         // Our own Settings covers the system's; two identical entries would only confuse.
@@ -142,9 +161,11 @@ class InstalledApps(
         val slots = (tv.map { it to true } + phone.map { it to false })
             .filter { (activity, _) -> activity.packageName != context.packageName && activity.packageName !in systemSettings }
             .mapNotNull { (activity, isTv) -> slot(activity, isTv, locale) }
-        val settings = Slot(BuiltIn.Settings, "builtin", context.packageName, null, isTv = true, removable = false, installedAt = 0L)
+        val settings = Slot(BuiltIn.Settings, BUILT_IN, context.packageName, null, isTv = true, removable = false, installedAt = 0L)
         return (slots + settings).distinctBy { it.id }
     }
+
+    private fun locale() = context.resources.configuration.locales.toLanguageTags()
 
     private fun launchers(category: String): List<ActivityInfo> =
         packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(category), 0).mapNotNull { it.activityInfo }
@@ -180,16 +201,25 @@ class InstalledApps(
         return label.orEmpty().ifEmpty { activity.packageName }
     }
 
-    /** Never throws: whatever is wrong with an app's resources, it still gets a tile. */
-    private fun bake(slot: Slot): TileArt = try {
-        TileBaker.bake(save = { tile, accent, deep -> cache.save(slot.id, slot.stamp, slot.label, tile, accent, deep) }) { canvas ->
-            val activity = slot.activity
-            if (activity == null) IconPainter.paintSettings(canvas) else IconPainter.paint(canvas, banner(activity), icon(activity))
-        }
+    /** Never throws: whatever is wrong with an app's artwork, it still gets a tile. */
+    private fun bake(slot: Slot): TileArt {
+        val activity = slot.activity ?: return bake(slot) { IconPainter.paintSettings(it) } ?: blank
+        return banner(activity)?.let { banner -> bake(slot) { IconPainter.paint(it, banner) } }
+            ?: icon(activity)?.let { icon -> bake(slot) { IconPainter.paint(it, icon) } }
+            ?: bake(slot) { IconPainter.paintLetter(it, slot.label, slot.packageName.hashCode(), font) }
+            ?: blank
+    }
+
+    private fun bake(slot: Slot, paint: (Canvas) -> Unit): TileArt? = try {
+        TileBaker.bake(save = { tile, accent, deep ->
+            cache.save(slot.id, slot.stamp, tile) { file ->
+                TileCache.Entry(slot.stamp, slot.label, slot.packageName, slot.isTv, slot.removable, slot.installedAt, file, accent, deep)
+            }
+        }, face = paint)
     } catch (e: Throwable) {
         // Includes OutOfMemoryError: some apps ship banners the size of a cinema poster.
-        Log.w("Orchard", "No usable icon in ${slot.packageName}", e)
-        blank
+        Log.w("Orchard", "Unusable artwork in ${slot.packageName}", e)
+        null
     }
 
     private fun banner(activity: ActivityInfo): Drawable? {
@@ -206,7 +236,8 @@ class InstalledApps(
         return runCatching { packages.getResourcesForApplication(app).getDrawableForDensity(id, DisplayMetrics.DENSITY_XXHIGH, null) }.getOrNull()
     }
 
-    private val blank: TileArt by lazy { TileBaker.bake { canvas -> IconPainter.paint(canvas, banner = null, icon = null) } }
+    private val blank: TileArt by lazy { TileBaker.bake { IconPainter.paintBlank(it) } }
+    private val font: Typeface by lazy { context.resources.getFont(R.font.inter_variable) }
 
     // endregion
 
@@ -215,6 +246,7 @@ class InstalledApps(
         const val FIRST_LIST_MS = 900L
         const val PROGRESS_MS = 250L
         const val BURST_MS = 350L
+        const val BUILT_IN = "builtin"
         const val RETRY_MS = 2_000L
     }
 }
