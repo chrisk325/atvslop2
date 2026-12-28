@@ -9,7 +9,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import dev.orchard.launcher.design.GlassTier
@@ -35,6 +35,7 @@ import dev.orchard.launcher.ui.overlay.FolderState
 import dev.orchard.launcher.ui.overlay.LaunchZoom
 import dev.orchard.launcher.ui.overlay.Screensaver
 import dev.orchard.launcher.ui.overlay.ScreensaverState
+import dev.orchard.launcher.ui.overlay.ScreensaverTimer
 import dev.orchard.launcher.ui.overlay.Switcher
 import dev.orchard.launcher.ui.overlay.SwitcherState
 import dev.orchard.launcher.ui.settings.SettingsScreen
@@ -58,8 +59,9 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                     val zoom = launcher.launchProgress.value
                     val cover = launcher.overlays.firstOrNull()
                     val covered = cover?.presence?.value ?: 0f
-                    val recede = if (cover?.overlay?.backdrop == OverlayBackdrop.Dim) 0f else 0.05f
-                    val s = 1f - recede * covered + 0.14f * zoom
+                    // Comes a little closer, so its edges never show. Under a menu it holds still: the held icon lies on its own tile.
+                    val approach = if (cover?.overlay?.backdrop == OverlayBackdrop.Dim || cover?.overlay is Overlay.ContextMenu) 0f else 0.05f
+                    val s = 1f + approach * covered + 0.14f * zoom
                     scaleX = s
                     scaleY = s
                     alpha = if (cover?.hidesBelow() == true || zoom >= 1f) 0f else 1f - 0.9f * zoom
@@ -69,6 +71,7 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                 launcher.overlays.forEach { entry -> key(entry.serial) { OverlayLayer(launcher, entry, grabber) } }
                 LaunchZoom(launcher)
             }
+            ScreensaverTimer(launcher)
         }
     }
 }
@@ -86,15 +89,18 @@ private fun OverlayLayer(launcher: LauncherState, entry: OverlayEntry, grabber: 
         if (entry.overlay.backdrop != OverlayBackdrop.Opaque) launch { entry.frozen.capture(grabber) }
     }
     LaunchedEffect(entry.closing) {
+        val slow = entry.overlay == Overlay.Screensaver
         if (entry.closing) {
-            entry.presence.animateTo(0f, Motion.panelOut())
+            entry.presence.animateTo(0f, if (slow) Motion.fade(500) else Motion.panelOut())
             launcher.remove(entry)
         } else {
-            entry.presence.animateTo(1f, Motion.panelIn())
+            entry.presence.animateTo(1f, if (slow) Motion.fade(1200) else Motion.panelIn())
         }
     }
     CompositionLocalProvider(LocalGlassSource provides entry.frozen) {
-        Box(Modifier.fillMaxSize().drawBehind {
+        Box(Modifier.fillMaxSize().drawWithContent {
+            // An overlay completely behind another one's frozen screen costs nothing.
+            if (launcher.overlays.any { it.serial > entry.serial && it.hidesBelow() }) return@drawWithContent
             val shown = entry.presence.value.coerceIn(0f, 1f)
             when (entry.overlay.backdrop) {
                 OverlayBackdrop.Blur -> {
@@ -104,6 +110,7 @@ private fun OverlayLayer(launcher: LauncherState, entry: OverlayEntry, grabber: 
                 OverlayBackdrop.Dim -> drawRect(Color.Black, alpha = 0.28f * shown)
                 OverlayBackdrop.Opaque -> Unit
             }
+            drawContent()
         }) {
             when (val state = entry.state) {
                 is ContextMenuState -> ContextMenu(state)

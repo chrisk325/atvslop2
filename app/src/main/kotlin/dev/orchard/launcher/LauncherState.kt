@@ -33,6 +33,7 @@ import dev.orchard.launcher.ui.overlay.ContextMenuState
 import dev.orchard.launcher.ui.overlay.ControlCenterState
 import dev.orchard.launcher.ui.overlay.FolderState
 import dev.orchard.launcher.ui.overlay.ScreensaverState
+import dev.orchard.launcher.ui.overlay.SleepTimer
 import dev.orchard.launcher.ui.overlay.SwitcherState
 import dev.orchard.launcher.ui.onboarding.OnboardingState
 import dev.orchard.launcher.ui.settings.SettingsState
@@ -140,6 +141,7 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
     val hint = FocusHint()
     val shelf = ShelfState(this)
     val home = HomeState(this)
+    val sleepTimer = SleepTimer(scope) { if (!services.system.sleep()) services.system.openPowerMenu() }
 
     val overlays = mutableStateListOf<OverlayEntry>()
     val topOverlay: OverlayEntry? get() = overlays.lastOrNull { !it.closing }
@@ -214,13 +216,13 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
 
     // region Leaving and coming back
 
-    /** Opens an app out of the tile at [from] (canvas px). */
-    fun launch(app: AppInfo, from: Rect) {
+    /** Opens an app out of the tile at [from] (canvas px), or out of any other [image] of it. */
+    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = app.art.tile, corner: Float = from.height * CornerFraction) {
         if (app.id == BuiltIn.Settings) {
             open(Overlay.Settings(from))
             return
         }
-        depart(LaunchSource(app.id, app.art.tile, from, from.height * CornerFraction, app.art.accent, app.art.accentDeep)) {
+        depart(LaunchSource(app.id, image, from, corner, app.art.accent, app.art.accentDeep)) {
             services.system.launchApp(app).also { if (it) services.recents.record(app.id) }
         }
     }
