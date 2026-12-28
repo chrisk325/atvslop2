@@ -10,6 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import dev.orchard.launcher.design.WindowGrabber
 import dev.orchard.launcher.input.KeyRouter
+import dev.orchard.launcher.system.HomeRequest
+import dev.orchard.launcher.system.HomeRequests
+import dev.orchard.launcher.system.PerformanceGovernor
+import dev.orchard.launcher.system.requestSmoothestMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -17,6 +21,10 @@ import kotlinx.coroutines.cancel
 class MainActivity : ComponentActivity() {
     private lateinit var launcher: LauncherState
     private lateinit var keys: KeyRouter
+    private lateinit var governor: PerformanceGovernor
+
+    /** Another app has been in front since the last resume. */
+    private var wasAway = false
 
     /** Main thread plus Compose's frame clock, which animations started outside composition need. */
     private val uiScope = CoroutineScope(AndroidUiDispatcher.Main + SupervisorJob())
@@ -27,15 +35,32 @@ class MainActivity : ComponentActivity() {
         app.attach(this)
         launcher = LauncherState(app.services, uiScope)
         keys = KeyRouter(launcher)
+        governor = app.governor
         window.setFormat(PixelFormat.OPAQUE)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        requestSmoothestMode(window)
         val grabber = WindowGrabber(window)
-        setContent { LauncherRoot(launcher, grabber, app.glassTier(launcher.settings.glass)) }
+        setContent { LauncherRoot(launcher, grabber, governor.tier(launcher.settings.glass)) }
+        if (savedInstanceState == null) HomeRequest.of(intent)?.let(::handle)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME) && launcher.resumed) launcher.onHomePressed()
+        val request = HomeRequest.of(intent) ?: HomeRequest.Home.takeIf { intent.hasCategory(Intent.CATEGORY_HOME) } ?: return
+        // Android pauses a window before handing it an intent, so `resumed` is false here even when the user was looking at us.
+        if (request != HomeRequest.Home || !wasAway) handle(request)
+    }
+
+    private fun handle(request: HomeRequest) {
+        val overlay = when (request) {
+            HomeRequest.Home -> return launcher.onHomePressed()
+            HomeRequest.Switcher -> Overlay.Switcher
+            HomeRequest.ControlCenter -> Overlay.ControlCenter
+        }
+        val top = launcher.topOverlay?.overlay
+        if (top == overlay || top == Overlay.Onboarding) return
+        launcher.closeAll()
+        launcher.open(overlay)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
@@ -43,13 +68,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        wasAway = false
         launcher.onResume()
+        governor.watch(window)
+        HomeRequests.receiver = ::handle
     }
 
     override fun onPause() {
+        HomeRequests.receiver = null
+        governor.unwatch()
         keys.cancel()
         launcher.onPause()
         super.onPause()
+    }
+
+    override fun onStop() {
+        wasAway = true
+        super.onStop()
     }
 
     override fun onDestroy() {
