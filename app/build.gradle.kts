@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// Set by CI when the repository has its own signing secrets; otherwise the public sideload key signs the build.
 val releaseKeystore = providers.environmentVariable("ORCHARD_KEYSTORE").orNull
 
 android {
@@ -21,6 +22,49 @@ android {
         targetSdk = 36
         versionCode = providers.environmentVariable("ORCHARD_VERSION_CODE").orNull?.toIntOrNull() ?: 1
         versionName = providers.environmentVariable("ORCHARD_VERSION_NAME").orNull ?: "1.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            if (releaseKeystore != null) {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("ORCHARD_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("ORCHARD_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("ORCHARD_KEY_PASSWORD").get()
+            } else {
+                storeFile = rootProject.file("signing/sideload.keystore")
+                storePassword = "android"
+                keyAlias = "sideload"
+                keyPassword = "android"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
+
+    // 32-bit TV boxes get an APK without the other architectures' libraries; "universal" runs anywhere.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a")
+            isUniversalApk = true
+        }
+    }
+
+    androidResources {
+        localeFilters += "en"
+    }
+
+    packaging {
+        resources.excludes += setOf("META-INF/{AL2.0,LGPL2.1}", "META-INF/*.version", "kotlin/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
     }
 
     buildFeatures {

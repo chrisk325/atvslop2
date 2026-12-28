@@ -136,7 +136,7 @@ fun FocusTile(
                     val f = motion.focus.value.coerceIn(0f, 1f)
                     // Auto would render into a buffer the size of the tile and cut the shadow off at its edge.
                     compositingStrategy = CompositingStrategy.ModulateAlpha
-                    alpha = f * (0.62f - 0.24f * motion.press.value) + 0.2f * motion.lift.value
+                    alpha = f * (0.42f - 0.16f * motion.press.value) + 0.2f * motion.lift.value
                     val s = scale()
                     scaleX = s
                     scaleY = s
