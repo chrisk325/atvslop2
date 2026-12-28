@@ -123,8 +123,9 @@ class ReelEdit : Reel("07-rearrange-apps") {
         press(Right, 550); press(Right, 550); press(Down, 800); press(Left, 550)
         press(Up, 700); press(Up, 1000); press(Left, 600); press(Left, 800)
         press(Select, 900)
-        press(Right, 500); press(Right, 700)
-        press(Back, 1200)
+        press(Down, 800)
+        press(Select, 600); press(PlayPause, 1000); press(Select, 1500)
+        press(Back, 1300)
     }
 }
 
