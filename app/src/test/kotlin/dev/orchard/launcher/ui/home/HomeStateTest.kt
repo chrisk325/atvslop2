@@ -1,6 +1,7 @@
 package dev.orchard.launcher.ui.home
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import dev.orchard.launcher.MenuTarget
@@ -143,6 +144,25 @@ class HomeStateTest {
         assertFalse(home.composed.any { it.pressed })
     }
 
+    @Test fun selectWorksBeforeTheTileHasScrolledIntoView() {
+        many(60)
+        film.run(700)
+        repeat(9) { press(Down) }
+        film.run(1000)
+        rule.runOnUiThread { film.launcher.home.returnToTop(); listOf(KeyPhase.Press, KeyPhase.Click).forEach { film.launcher.onKey(Select, it) } }
+        assertEquals("app0", film.launcher.launchSource?.key)
+        assertEquals(732f, film.launcher.launchSource!!.rect.top)
+    }
+
+    @Test fun editingCanEndAsItBegins() {
+        given("ab|fg")
+        rule.runOnUiThread { home.beginEditing("a"); home.returnToTop() }
+        film.run(1200)
+        assertFalse(home.editing)
+        assertEquals(0f, home.wobble.value)
+        assertEquals(0f, home.scroll.value)
+    }
+
     @Test fun menusOpenOnTheRightTile() {
         given("ab|Gf")
         press(Down)
@@ -257,5 +277,29 @@ class HomeStateTest {
         world.settings.update { it.copy(columns = 5) }; film.run(200)
         press(Down); assertEquals("x", focused)
         press(Right); assertEquals("f", focused)
+    }
+
+    @Test fun animationsDoNotRecompose() {
+        film.run(1500)
+        fun changes() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+        fun still(what: String, ms: Int) {
+            val before = changes()
+            film.run(ms)
+            assertEquals(what, 0, changes() - before)
+        }
+        still("at rest", 200)
+        val resting = changes()
+        rule.runOnUiThread { film.launcher.onKey(Down, KeyPhase.Press) }; film.run(64)
+        assertTrue("focus itself recomposes, once", changes() > resting)
+        assertTrue(home.scroll.isRunning)
+        still("scrolling", 300)
+        rule.runOnUiThread { home.beginEditing(focused!!) }; film.run(700)
+        val clock = home.clock.floatValue
+        still("wobbling", 300)
+        assertTrue(home.clock.floatValue > clock)
+        press(Back); film.run(1200)
+        val stopped = home.clock.floatValue
+        still("done", 200)
+        assertEquals("the clock has stopped", stopped, home.clock.floatValue)
     }
 }

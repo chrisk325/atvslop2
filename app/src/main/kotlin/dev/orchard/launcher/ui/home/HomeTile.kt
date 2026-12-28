@@ -121,7 +121,7 @@ private fun Modifier.wrap(tile: HomeTile): Modifier = this
         val pane = Size(size.width * grow, size.height * grow)
         val at = Offset((size.width - pane.width) / 2f, (size.height - pane.height) / 2f)
         drawRoundRect(
-            Color.White, at, pane, CornerRadius(pane.height * Tv.IconCorner * 1.12f),
+            Color.White, at, pane, CornerRadius(pane.height * Tv.IconCorner * 1.03f),
             alpha = 0.3f * tile.wrap.value.coerceIn(0f, 1f),
         )
     }
@@ -135,7 +135,7 @@ private fun Modifier.wrap(tile: HomeTile): Modifier = this
 
 /** Folder glass turns solid under focus, which also keeps the shadow below from showing through it. */
 private fun DrawScope.drawFolderGlass(focus: Float, baked: Boolean) {
-    val corner = CornerRadius(size.height * Tv.IconCorner * 1.12f)
+    val corner = CornerRadius(size.height * Tv.IconCorner * 1.03f)
     if (!baked) drawRoundRect(Color.White, cornerRadius = corner, alpha = 0.25f)
     val f = focus.coerceIn(0f, 1f)
     if (f > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.7f * f)

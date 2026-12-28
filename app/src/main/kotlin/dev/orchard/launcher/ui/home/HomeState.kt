@@ -180,7 +180,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     private fun openFocused() {
         val key = focusKey ?: return
-        val from = rectOf(key) ?: return
+        val from = rectOf(key) ?: destinationOf(key) ?: return
         when (val node = shown.nodeAt(slot)) {
             is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from) }
             is GridNode.Folder -> launcher.open(Overlay.Folder(node.folderId, from))
@@ -189,7 +189,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     private fun openMenu() {
-        val from = focusKey?.let { rectOf(it) } ?: return
+        val from = focusKey?.let { rectOf(it) ?: destinationOf(it) } ?: return
         val target = when (val node = shown.nodeAt(slot)) {
             is GridNode.App -> MenuTarget.App(node.id)
             is GridNode.Folder -> MenuTarget.Folder(node.folderId)
@@ -269,8 +269,13 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         val at = tile.position.value
         val top = at.y + pageOffset
         if (tile !in composed || top >= Tv.CanvasHeight || top + icons.iconHeight <= 0f) return null
-        return Rect(Offset(at.x, top) * density, Size(icons.iconWidth, icons.iconHeight) * density)
+        return rectAt(Offset(at.x, top))
     }
+
+    /** Where a tile will be once the page has stopped; for a press that comes while it is still scrolling into view. */
+    private fun destinationOf(key: String): Rect? = tiles[key]?.let { rectAt(it.target - Offset(0f, scrollTarget)) }
+
+    private fun rectAt(topLeft: Offset) = Rect(topLeft * density, Size(icons.iconWidth, icons.iconHeight) * density)
 
     // endregion
 
@@ -305,13 +310,10 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         focus(key)
         awaited = null
         if (key == focusKey) pickUp()
-        if (clockJob?.isActive == true) {
-            launcher.scope.launch { wobble.animateTo(1f, Motion.focusOut()) }
-            return
-        }
+        launcher.scope.launch { wobble.animateTo(1f, Motion.focusOut()) }
+        if (clockJob?.isActive == true) return
         clockJob = launcher.scope.launch {
             val start = withFrameNanos { it }
-            launch { wobble.animateTo(1f, Motion.focusOut()) }
             do { withFrameNanos { clock.floatValue = (it - start) / 1e9f } } while (editing || wobble.value > 0f)
         }
     }
