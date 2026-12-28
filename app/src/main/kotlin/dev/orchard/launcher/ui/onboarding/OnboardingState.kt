@@ -55,20 +55,21 @@ fun OnboardingStep.choices(titlesAllowed: Boolean, isHome: Boolean): List<Choice
 @Stable
 class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : KeyTarget {
     private val system = launcher.services.system
-    val steps = OnboardingStep.entries
-
-    var step by mutableStateOf(OnboardingStep.Welcome)
-        private set
-
-    /** Which page is in the middle of the screen; fractions while sliding. */
-    val position = Animatable(0f)
-
     var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
         private set
 
     /** The Home button leads here, one way or the other. */
     var isHome by mutableStateOf(leadsHome())
         private set
+
+    /** Leaves out what has been settled already, for instance from a computer. */
+    val steps = OnboardingStep.entries.filterNot { it == OnboardingStep.Titles && titlesAllowed || it == OnboardingStep.Home && isHome }
+
+    private var index by mutableIntStateOf(0)
+    val step: OnboardingStep get() = steps[index]
+
+    /** Which page is in the middle of the screen; fractions while sliding. */
+    val position = Animatable(0f)
 
     var focus by mutableIntStateOf(0)
         private set
@@ -80,13 +81,9 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
 
     val choices: List<Choice> get() = step.choices(titlesAllowed, isHome)
 
-    init {
-        launcher.scope.launch {
-            launcher.services.shelf.hasAccess.collect {
-                titlesAllowed = it
-                advanceIfDone()
-            }
-        }
+    suspend fun followAccess(): Nothing = launcher.services.shelf.hasAccess.collect {
+        titlesAllowed = it
+        advanceIfDone()
     }
 
     private fun leadsHome() = system.isDefaultLauncher() || system.isHomeServiceEnabled()
@@ -103,10 +100,12 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
     }
 
     private fun go(by: Int) {
-        step = steps.getOrNull(step.ordinal + by) ?: return
+        val to = index + by
+        if (to !in steps.indices) return
+        index = to
         asked = null
         focus = 0
-        launcher.scope.launch { position.animateTo(step.ordinal.toFloat(), Motion.scroll()) }
+        launcher.scope.launch { position.animateTo(to.toFloat(), Motion.scroll()) }
     }
 
     fun perform(action: OnboardingAction) {
@@ -150,7 +149,7 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
                 true
             }
             key == TvKey.Back -> {
-                if (phase == KeyPhase.Click && step.ordinal > 0) go(-1)
+                if (phase == KeyPhase.Click) go(-1)
                 true
             }
             else -> true

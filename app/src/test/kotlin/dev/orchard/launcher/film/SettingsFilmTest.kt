@@ -143,4 +143,28 @@ class SettingsFilmTest {
         choose("About")
         film.still("settings-about")
     }
+
+    /** Opening, moving through pages, editing the Dock and going back Home, as one clip. */
+    @Test fun tour() {
+        assumeTrue(System.getProperty("films") == "true")
+        film.start()
+        film.run(300)
+        film.record("settings")
+        film.run(200)
+        film.ui { open(Overlay.Settings(tile)) }
+        film.run(1_000)
+        repeat(4) { film.press(TvKey.Down, 170) }
+        film.run(300)
+        repeat(4) { film.press(TvKey.Up, 90) }
+        film.press(TvKey.Select, 800)
+        film.press(TvKey.Select, 900)
+        film.press(TvKey.Up, 450)
+        film.press(TvKey.Select, 350)
+        repeat(3) { film.press(TvKey.Left, 260) }
+        film.press(TvKey.Select, 500)
+        film.press(TvKey.Back, 700)
+        film.press(TvKey.Back, 700)
+        film.press(TvKey.Back, 900)
+        film.cut()
+    }
 }

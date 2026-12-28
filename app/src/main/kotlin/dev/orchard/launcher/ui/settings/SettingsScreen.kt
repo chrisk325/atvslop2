@@ -52,6 +52,7 @@ fun SettingsScreen(state: SettingsState) {
     val tier = LocalGlassTier.current
     SideEffect { state.glassInUse = tier }
     LaunchedEffect(launcher.resumed) { if (launcher.resumed) state.recheck() }
+    LaunchedEffect(state) { state.followAccess() }
 
     OpeningWindow(state) {
         LeftPane(state)
@@ -66,7 +67,7 @@ fun SettingsScreen(state: SettingsState) {
 @Composable
 private fun OpeningWindow(state: SettingsState, content: @Composable BoxScope.() -> Unit) {
     val presence = state.entry.presence
-    val anchor = state.overlay.anchor
+    val anchor = state.overlay.anchor.takeUnless { state.launcher.settings.reduceMotion }
     val density = LocalDensity.current.density
     val full = remember(density) { Rect(0f, 0f, Tv.CanvasWidth * density, Tv.CanvasHeight * density) }
     val sheet = remember(density) {
@@ -112,10 +113,11 @@ private fun ramp(value: Float, from: Float, to: Float) = ((value - from) / (to -
 
 @Composable
 private fun PageView(state: SettingsState, page: PageEntry) {
+    val travel = if (state.launcher.settings.reduceMotion) 0f else 1f
     Box(Modifier.fillMaxSize().graphicsLayer {
         val shown = page.shown.value
         val covered = state.covered(page)
-        translationX = ((1f - shown) * 640f - covered * 300f) * density
+        translationX = ((1f - shown) * 640f - covered * 300f) * travel * density
         compositingStrategy = CompositingStrategy.ModulateAlpha
         // The old list is gone before the new one arrives in its place; two lists on top of each other are unreadable.
         alpha = ramp(shown, 0.3f, 0.85f) * (1f - ramp(covered, 0f, 0.42f))

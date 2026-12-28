@@ -95,6 +95,7 @@ fun OnboardingScreen(state: OnboardingState) {
     val presence = state.entry.presence
     val backdrop = remember { Backdrop(state.position) }
     LaunchedEffect(launcher.resumed) { if (launcher.resumed) state.recheck() }
+    LaunchedEffect(state) { state.followAccess() }
     LaunchedEffect(Unit) {
         val artwork = launcher.services.artwork
         artwork.wallpapers.take(state.steps.size).forEach { wallpaper ->
@@ -119,8 +120,8 @@ fun OnboardingScreen(state: OnboardingState) {
             with(backdrop) { drawScene() }
             drawRect(Color.Black, alpha = 0.22f)
         })
-        state.steps.forEach { step ->
-            if (step.ordinal in near) key(step) { StepView(state, step, backdrop) }
+        state.steps.forEachIndexed { i, step ->
+            if (i in near) key(step) { StepView(state, step, i, backdrop) }
         }
         Spacer(Modifier.offset(y = 1000.dp).size(Tv.CanvasWidth.dp, 12.dp).drawBehind { drawDots(state.position.value, state.steps.size) })
     }
@@ -149,12 +150,12 @@ private const val CHOICE_HEIGHT = 70f
 private const val CHOICE_PITCH = 84f
 
 @Composable
-private fun StepView(state: OnboardingState, step: OnboardingStep, backdrop: Backdrop) {
+private fun StepView(state: OnboardingState, step: OnboardingStep, index: Int, backdrop: Backdrop) {
     val launcher = state.launcher
     val density = LocalDensity.current.density
     val card = if (step == OnboardingStep.Welcome) SmallCard else LargeCard
     val current = state.step == step
-    fun away() = step.ordinal - state.position.value
+    fun away() = index - state.position.value
 
     Box(Modifier.fillMaxSize().graphicsLayer {
         translationX = away() * PAGE * density
@@ -280,7 +281,7 @@ private fun Shortcuts(launcher: LauncherState) {
         LaunchedEffect(i == shown) { lit.animateTo(if (i == shown) 1f else 0f, Motion.fade(300)) }
         Box(Modifier.offset(1020.dp, (436f + i * 76f).dp).size(580.dp, 70.dp).graphicsLayer {
             compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = 0.6f + 0.4f * lit.value
+            alpha = 0.72f + 0.28f * lit.value
         }) {
             TvText(shortcut.title, TvType.Callout, Modifier.align(Alignment.CenterStart).offset(28.dp))
             TvText(shortcut.how, TvType.Body, Modifier.align(Alignment.CenterEnd).offset((-28).dp), color = { TvColors.SecondaryLabel })

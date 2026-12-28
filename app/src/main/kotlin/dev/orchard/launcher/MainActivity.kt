@@ -19,7 +19,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 
 class MainActivity : ComponentActivity() {
-    private lateinit var launcher: LauncherState
+    internal lateinit var launcher: LauncherState
+        private set
     private lateinit var keys: KeyRouter
     private lateinit var governor: PerformanceGovernor
 

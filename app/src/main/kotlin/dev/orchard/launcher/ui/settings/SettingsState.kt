@@ -87,26 +87,23 @@ class PageEntry(val id: PageId, val serial: Int, isRoot: Boolean, build: () -> S
     }
 }
 
+private class SystemStatus(
+    val isDefault: Boolean = false,
+    val homeServiceOn: Boolean = false,
+    val memory: Pair<Int, Int> = 0 to 0,
+    val deviceName: String = "",
+)
+
 @Stable
 class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val overlay: Overlay.Settings) : KeyTarget {
     private val system = launcher.services.system
 
-    private var isDefault by mutableStateOf(system.isDefaultLauncher())
-    private var homeServiceOn by mutableStateOf(system.isHomeServiceEnabled())
+    private var status by mutableStateOf(SystemStatus())
     private var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
-    private var memory by mutableStateOf(system.memory())
     private var freed by mutableStateOf<Int?>(null)
 
     /** The glass being drawn right now; the screen fills it in. */
     var glassInUse by mutableStateOf(GlassTier.Frosted)
-
-    private val device = DeviceFacts(
-        name = system.deviceName(),
-        model = Build.MODEL,
-        android = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-        abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown",
-        version = BuildConfig.VERSION_NAME,
-    )
 
     private val sortedApps by derivedStateOf { launcher.apps.values.sortedBy { it.label.lowercase() } }
 
@@ -117,14 +114,20 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
             apps = sortedApps,
             publishers = launcher.shelves.keys,
             titlesAllowed = titlesAllowed,
-            isDefault = isDefault,
-            homeServiceOn = homeServiceOn,
+            isDefault = status.isDefault,
+            homeServiceOn = status.homeServiceOn,
             glassInUse = glassInUse,
             wallpapers = launcher.services.artwork.wallpapers,
-            usedMb = memory.first,
-            totalMb = memory.second,
+            usedMb = status.memory.first,
+            totalMb = status.memory.second,
             freedMb = freed,
-            device = device,
+            device = DeviceFacts(
+                name = status.deviceName,
+                model = Build.MODEL,
+                android = "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown",
+                version = BuildConfig.VERSION_NAME,
+            ),
         )
     }
 
@@ -139,18 +142,16 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     var pressed by mutableStateOf(false)
         private set
 
-    init {
-        launcher.scope.launch { launcher.services.shelf.hasAccess.collect { titlesAllowed = it } }
-    }
-
     private fun newPage(id: PageId) = PageEntry(id, serial++, isRoot = id == PageId.Root) { SettingsPages.build(id, facts) }
 
-    /** Things that may have changed while the user was in one of Android's screens. */
-    fun recheck() {
-        isDefault = system.isDefaultLauncher()
-        homeServiceOn = system.isHomeServiceEnabled()
-        memory = system.memory()
+    /** Things that may have changed while the user was in one of Android's screens. Each is a call to another process. */
+    suspend fun recheck() {
+        status = withContext(Dispatchers.Default) {
+            SystemStatus(system.isDefaultLauncher(), system.isHomeServiceEnabled(), system.memory(), system.deviceName())
+        }
     }
+
+    suspend fun followAccess(): Nothing = launcher.services.shelf.hasAccess.collect { titlesAllowed = it }
 
     /** How far other pages have pushed [page] aside. Read while drawing. */
     fun covered(page: PageEntry): Float {
@@ -238,15 +239,15 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
             }
             SettingsAction.GoBack -> pop()
             SettingsAction.AllowTitles -> system.requestTvListingsPermission()
-            SettingsAction.SetAsDefault -> if (isDefault) system.openSystemSettings() else system.requestDefaultLauncher()
+            SettingsAction.SetAsDefault -> if (status.isDefault) system.openSystemSettings() else system.requestDefaultLauncher()
             SettingsAction.HomeTakeover ->
-                if (homeServiceOn) launcher.services.settings.update { it.after(SettingsAction.Toggle(Flag.HomeButton)) }
+                if (status.homeServiceOn) launcher.services.settings.update { it.after(SettingsAction.Toggle(Flag.HomeButton)) }
                 else system.openAccessibilitySettings()
             SettingsAction.OwnAppInfo -> system.appDetails(BuildConfig.APPLICATION_ID)
             SettingsAction.PreviewScreensaver -> launcher.open(Overlay.Screensaver)
             SettingsAction.FreeMemory -> launcher.scope.launch {
                 freed = withContext(Dispatchers.Default) { system.freeMemory() }
-                memory = system.memory()
+                recheck()
             }
             SettingsAction.AndroidSettings -> system.openSystemSettings()
         }
