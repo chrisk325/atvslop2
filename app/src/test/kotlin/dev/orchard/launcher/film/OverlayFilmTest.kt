@@ -4,8 +4,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
+import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.fake.FakeArt
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.TvKey
@@ -23,6 +25,13 @@ import org.robolectric.RobolectricTestRunner
 class OverlayFilmTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
     private val film by lazy { Film(rule) }
+
+    /** Home as it is once artwork is in and everything has settled. */
+    private fun begin() {
+        film.start()
+        develop()
+        film.run(1200)
+    }
 
     /** Decoding and blurring happen on real threads; give them time without letting much animation pass. */
     private fun develop(rounds: Int = 12) = repeat(rounds) {
@@ -59,7 +68,7 @@ class OverlayFilmTest {
     }
 
     @Test fun contextMenu() {
-        film.start()
+        begin()
         val id = FakeWorld.id("com.netflix.ninja")
         val from = anchor(id, Rect(800f, 780f, 1120f, 972f))
         open(Overlay.ContextMenu(MenuTarget.App(id), from), "menu")
@@ -79,7 +88,7 @@ class OverlayFilmTest {
     }
 
     @Test fun folder() {
-        film.start()
+        begin()
         val from = anchor("folder:games", Rect(1160f, 400f, 1480f, 592f))
         open(Overlay.Folder("games", from), "folder")
         film.press(TvKey.Right)
@@ -95,7 +104,7 @@ class OverlayFilmTest {
     }
 
     @Test fun switcher() {
-        film.start()
+        begin()
         open(Overlay.Switcher, "switcher")
         film.press(TvKey.Right, settle = 0)
         film.still("switcher-4-turning")
@@ -118,7 +127,7 @@ class OverlayFilmTest {
         film.world.nowPlaying.nowPlaying.value = NowPlaying(
             "com.spotify.tv.android", "Slow Tide", "Marble Coast", FakeArt.crop(FakeArt.scene("art:saltwater"), 200, 200).asImageBitmap(), isPlaying = true,
         )
-        film.start()
+        begin()
         open(Overlay.ControlCenter, "control")
         repeat(2) { film.press(TvKey.Down) }
         film.still("control-4-round")
@@ -133,12 +142,10 @@ class OverlayFilmTest {
     }
 
     @Test fun launchZoom() {
-        film.start()
-        val id = FakeWorld.id("com.netflix.ninja")
-        val from = anchor(id, Rect(800f, 780f, 1120f, 972f))
+        begin()
+        anchor(FakeWorld.id("com.netflix.ninja"), Rect.Zero)
         film.still("launch-0-before")
-        film.ui { launch(app(id)!!, from) }
-        film.run(16)
+        film.press(TvKey.Select, settle = 16)
         film.still("launch-1")
         film.run(80)
         film.still("launch-2")
@@ -156,8 +163,54 @@ class OverlayFilmTest {
         assertTrue(film.launcher.launchSource == null)
     }
 
-    @Test fun screensaver() {
+    @Test fun titleZoom() {
+        begin()
+        film.press(TvKey.Up, settle = 900)
+        film.press(TvKey.Right, settle = 900)
+        develop()
+        film.hold(TvKey.Select)
+        develop()
+        film.still("card-0-menu")
+        film.press(TvKey.Back, settle = 900)
+        film.still("card-1-before")
+        film.press(TvKey.Select, settle = 16)
+        film.still("card-2")
+        film.run(128)
+        film.still("card-3")
+        film.run(160)
+        film.still("card-4")
+        film.run(700)
+        film.ui { onPause(); onResume() }
+        film.run(300)
+        film.still("card-5-returning")
+        film.run(1500)
+        film.still("card-6-back")
+    }
+
+    /** What boxes without liquid glass show. */
+    @Test fun frosted() {
+        val film = Film(rule, tier = GlassTier.Frosted)
+        fun shoot(name: String, overlay: LauncherState.() -> Overlay) {
+            film.ui { open(overlay()) }
+            repeat(12) { Thread.sleep(40); film.run(16) }
+            film.run(700)
+            film.still("frosted-$name")
+            film.ui { closeAll() }
+            film.run(900)
+        }
         film.start()
+        film.run(1200)
+        shoot("control") { Overlay.ControlCenter }
+        film.ui { home.focus("folder:games") }
+        film.run(900)
+        shoot("folder") { Overlay.Folder("games", home.rectOf("folder:games")!!) }
+        shoot("menu") { Overlay.ContextMenu(MenuTarget.Folder("games"), home.rectOf("folder:games")!!) }
+        film.ui { services.recents.closeAll() }
+        shoot("switcher-empty") { Overlay.Switcher }
+    }
+
+    @Test fun screensaver() {
+        begin()
         film.ui { open(Overlay.Screensaver) }
         develop()
         film.run(400)
@@ -165,9 +218,8 @@ class OverlayFilmTest {
         develop(20)
         film.run(1500)
         film.still("saver-2")
-        film.run(14_000)
-        develop(20)
-        film.run(1200)
+        // The first picture's turn ends after 13 s, and the next one takes 3 s to come in.
+        film.run(12_100)
         film.still("saver-3-crossfade")
         film.run(4000)
         film.still("saver-4")
@@ -178,7 +230,7 @@ class OverlayFilmTest {
     }
 
     @Test fun titleMenu() {
-        film.start()
+        begin()
         film.run(200)
         val item = film.world.shelf.shelves.value.getValue(FakeWorld.NUVIO).rows.first().items[1]
         open(Overlay.ContextMenu(MenuTarget.Title(item), Rect(1230f, 420f, 1830f, 757f)), "title")
@@ -186,7 +238,7 @@ class OverlayFilmTest {
     }
 
     @Test fun folderMenu() {
-        film.start()
+        begin()
         val from = anchor("folder:games", Rect(1160f, 400f, 1480f, 592f))
         open(Overlay.ContextMenu(MenuTarget.Folder("games"), from), "foldermenu")
         film.press(TvKey.Down)
@@ -204,7 +256,7 @@ class OverlayFilmTest {
     @Test fun manyAppsAndRearranging() {
         val all = FakeWorld.catalogue.map { it.id }.drop(2)
         film.world.layout.update { it.copy(dock = it.dock.take(2), grid = listOf(GridNode.Folder("all", "Everything", all))) }
-        film.start()
+        begin()
         val from = anchor("folder:all", Rect(80f, 100f, 400f, 292f))
         open(Overlay.Folder("all", from), "many")
         repeat(3) { film.press(TvKey.Down, settle = 150) }
