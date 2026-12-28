@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.Hardware
 import dev.orchard.launcher.model.AppInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -176,6 +178,27 @@ class InstalledAppsTest {
         eventually("all there") { source.apps.value!!.size == 7 }
         assertEquals("Broken", source.app("tv.broken")!!.label)
         assertEquals("tv.nothing", source.app("tv.nothing")!!.label)
-        assertEquals(255, source.app("tv.broken")!!.art.tile.asAndroidBitmap().getPixel(200, 120) ushr 24)
+        for (name in listOf("tv.broken", "tv.nothing")) {
+            val tile = source.app(name)!!.art.tile.asAndroidBitmap()
+            assertEquals(255, tile.getPixel(200, 120) ushr 24)
+        }
+    }
+
+    @Test fun `the last known apps show before the package manager answers, then get corrected`() {
+        installSome()
+        start()
+        eventually("index") { context.cacheDir.resolve("tiles/index.json").exists() }
+        packages.removeActivity(ComponentName("tv.mango", "tv.mango.Main"))
+        packages.removePackage("tv.mango")
+        install("tv.zebra", "Zebra 2", version = 2)
+        install("tv.new", "New")
+        val seen = java.util.concurrent.CopyOnWriteArrayList<List<AppInfo>>()
+        val scope = appScope()
+        val source = InstalledApps(context, scope)
+        scope.launch(Dispatchers.Unconfined) { source.apps.collect { list -> list?.let(seen::add) } }
+        eventually("corrected") { source.apps.value?.any { it.packageName == "tv.new" } == true }
+        assertEquals(listOf("Älpen", "Mango", "zebra", "Settings", "Beta"), seen.first().map { it.label })
+        assertEquals(listOf("Älpen", "New", "Zebra 2", "Settings", "Beta"), seen.last().map { it.label })
+        assertSame(seen.first().first(), seen.last().first())
     }
 }
