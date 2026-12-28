@@ -11,6 +11,9 @@ fun HomeLayout.folderOf(id: String): Folder? = grid.firstNotNullOfOrNull { node 
 
 fun HomeLayout.folder(folderId: String): Folder? = grid.firstNotNullOfOrNull { node -> (node as? Folder)?.takeIf { it.folderId == folderId } }
 
+/** [edited], or this very instance if the edit came to nothing. */
+private fun HomeLayout.changedTo(edited: HomeLayout): HomeLayout = if (edited == this) this else edited
+
 private fun HomeLayout.detach(id: String): HomeLayout = copy(
     dock = dock - id,
     grid = grid.mapNotNull { node ->
@@ -24,19 +27,16 @@ private fun HomeLayout.detach(id: String): HomeLayout = copy(
 
 /** Puts [id] in the Dock at [index]. When the Dock is full its last app drops to the front of the grid, as on tvOS. */
 fun HomeLayout.placeInDock(id: String, index: Int, capacity: Int): HomeLayout {
-    if (dock.getOrNull(index) == id) return this
     val without = detach(id)
-    val dock = without.dock.toMutableList().apply { add(index.coerceIn(0, size), id) }
-    val spill = if (dock.size > capacity) dock.removeAt(dock.lastIndex) else null
-    val grid = if (spill == null) without.grid else listOf(App(spill)) + without.grid
-    return without.copy(dock = dock, grid = grid)
+    // Past the end of a full Dock means its last place; otherwise the app itself would be the one to drop out.
+    val dock = without.dock.toMutableList().apply { add(index.coerceIn(0, minOf(size, capacity - 1)), id) }
+    return changedTo(without.copy(dock = dock.take(capacity), grid = dock.drop(capacity).map(::App) + without.grid))
 }
 
 /** Puts [id] in the grid at [index], taking it out of the Dock, a folder or hiding if needed. */
 fun HomeLayout.placeInGrid(id: String, index: Int): HomeLayout {
-    if ((grid.getOrNull(index) as? App)?.id == id) return this
     val without = detach(id)
-    return without.copy(grid = without.grid.toMutableList().apply { add(index.coerceIn(0, size), App(id)) })
+    return changedTo(without.copy(grid = without.grid.toMutableList().apply { add(index.coerceIn(0, size), App(id)) }))
 }
 
 /** Moves the node with [key] (an app or a whole folder) within the grid. */
@@ -68,15 +68,15 @@ fun HomeLayout.addToFolder(folderId: String, id: String, index: Int = Int.MAX_VA
     val without = detach(id)
     // Detaching the folder's only app would have removed the folder itself.
     if (without.folder(folderId) == null) return this
-    return without.copy(grid = without.grid.map { node ->
+    return changedTo(without.copy(grid = without.grid.map { node ->
         if (node is Folder && node.folderId == folderId) {
             node.copy(apps = node.apps.toMutableList().apply { add(index.coerceIn(0, size), id) })
         } else node
-    })
+    }))
 }
 
 fun HomeLayout.renameFolder(folderId: String, name: String): HomeLayout =
-    copy(grid = grid.map { if (it is Folder && it.folderId == folderId) it.copy(name = name) else it })
+    changedTo(copy(grid = grid.map { if (it is Folder && it.folderId == folderId) it.copy(name = name) else it }))
 
 /** "Move to > Home Screen": takes [id] out of its folder and puts it right after it. */
 fun HomeLayout.moveOutOfFolder(id: String): HomeLayout {
@@ -104,6 +104,45 @@ fun HomeLayout.reconcile(installed: List<String>, dockCapacity: Int): HomeLayout
         }
     }
     val keptHidden = hidden.filterTo(LinkedHashSet(), ::keep)
-    val added = installed.filter { it !in seen }.map(::App)
-    return HomeLayout(keptDock.take(dockCapacity), overflow + keptGrid + added, keptHidden)
+    val added = installed.filter(::keep).map(::App)
+    return changedTo(HomeLayout(keptDock.take(dockCapacity), overflow + keptGrid + added, keptHidden))
+}
+
+/** Every app this layout has a place for. */
+val HomeLayout.ids: Set<String>
+    get() = LinkedHashSet(dock).apply {
+        grid.forEach { if (it is Folder) addAll(it.apps) else add(it.key) }
+        addAll(hidden)
+    }
+
+/** Appends apps this layout does not know yet, without dropping the ones that are missing. */
+fun HomeLayout.withNew(installed: List<String>): HomeLayout {
+    val known = ids
+    val added = installed.distinct().filter { it !in known }
+    return if (added.isEmpty()) this else copy(grid = grid + added.map(::App))
+}
+
+/**
+ * Apps that let you pick an icon (NuvioTV does) switch to another launcher component, which looks like one app leaving
+ * and another arriving. The newcomer takes over the old one's place.
+ */
+fun HomeLayout.followRenames(installed: List<String>): HomeLayout {
+    fun packageOf(id: String) = id.substringBefore('/')
+    val known = ids
+    val present = installed.toHashSet()
+    val arrivals = installed.filterTo(ArrayList()) { it !in known }
+    val renamed = HashMap<String, String>()
+    for (gone in known) {
+        if (gone in present) continue
+        val heir = arrivals.firstOrNull { packageOf(it) == packageOf(gone) } ?: continue
+        arrivals -= heir
+        renamed[gone] = heir
+    }
+    if (renamed.isEmpty()) return this
+    fun now(id: String) = renamed[id] ?: id
+    return HomeLayout(
+        dock.map(::now),
+        grid.map { if (it is Folder) it.copy(apps = it.apps.map(::now)) else App(now(it.key)) },
+        hidden.mapTo(LinkedHashSet(), ::now),
+    )
 }
