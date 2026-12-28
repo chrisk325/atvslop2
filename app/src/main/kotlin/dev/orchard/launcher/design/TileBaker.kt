@@ -21,13 +21,17 @@ object TileBaker {
     const val WIDTH = 400
     const val HEIGHT = 240
 
-    /** [face] paints the full [WIDTH] x [HEIGHT] rectangle; corners and rim are added here. Call off the main thread. */
-    fun bake(face: (Canvas) -> Unit): TileArt {
+    /**
+     * [face] paints the full [WIDTH] x [HEIGHT] rectangle; corners and rim are added here. Call off the main thread.
+     * [save] sees the finished pixels and their two accents before they move to graphics memory.
+     */
+    fun bake(save: ((tile: Bitmap, accent: Int, deep: Int) -> Unit)? = null, face: (Canvas) -> Unit): TileArt {
         val flat = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         face(Canvas(flat))
         val (accent, deep) = accents(flat)
         val rounded = round(flat)
         flat.recycle()
+        save?.invoke(rounded, accent, deep)
         return TileArt(rounded.toGpu(), androidx.compose.ui.graphics.Color(accent), androidx.compose.ui.graphics.Color(deep))
     }
 
@@ -54,8 +58,8 @@ object TileBaker {
         return out
     }
 
-    /** The most characteristic colour of a tile, and a dark companion for backgrounds. */
-    private fun accents(bitmap: Bitmap): Pair<Int, Int> {
+    /** The most characteristic colour of an image, and a dark companion for backgrounds. */
+    fun accents(bitmap: Bitmap): Pair<Int, Int> {
         val small = Bitmap.createScaledBitmap(bitmap, 20, 12, true)
         val pixels = IntArray(20 * 12)
         small.getPixels(pixels, 0, 20, 0, 0, 20, 12)
