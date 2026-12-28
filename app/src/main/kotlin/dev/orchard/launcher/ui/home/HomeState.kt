@@ -1,14 +1,52 @@
 package dev.orchard.launcher.ui.home
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import dev.orchard.launcher.LauncherState
+import dev.orchard.launcher.MenuTarget
+import dev.orchard.launcher.Overlay
+import dev.orchard.launcher.OverlayBackdrop
+import dev.orchard.launcher.design.IconGrid
+import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.input.isMove
+import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.GridNode
+import dev.orchard.launcher.model.UiSound
+import dev.orchard.launcher.model.addToFolder
+import dev.orchard.launcher.model.createFolder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+import kotlin.math.abs
 
-/** Where focus is on Home, how far the page has scrolled, and edit mode. */
+/**
+ * Where focus is on Home, how far the page has scrolled, and edit mode.
+ *
+ * Tiles live by their key. Whatever changes the layout (carrying an icon, a context menu, an install), [sync] compares
+ * the new arrangement with the last one and sends every tile from where it is now to its new place.
+ */
 @Stable
 class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** 0 = the Dock rests at the bottom under the Top Shelf; 1 = the shelf fills the screen and the Dock is gone. */
@@ -18,19 +56,548 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     val scroll = Animatable(0f)
 
     /** 0 at the Dock .. 1 once the first grid row has focus. Drives the background's blur and the shelf sliding away. */
-    val depth: Float get() = 0f
+    val depth: Float get() = (scroll.value / geometry.firstScroll(hasDock)).coerceIn(0f, 1f)
 
-    override fun onKey(key: TvKey, phase: KeyPhase): Boolean = false
+    /** Top edge of the Dock's pane at rest, in canvas points. The Top Shelf has the space above it. */
+    val dockTop: Float get() = geometry.dockTop
+
+    /** Icons wobble and can be moved. */
+    var editing by mutableStateOf(false)
+        private set
+
+    /** The tile that is picked up in edit mode. */
+    internal var carried by mutableStateOf<String?>(null)
+        private set
+
+    /** The tile a carried app hovers over, about to share a folder with it. */
+    internal var mergeTarget by mutableStateOf<String?>(null)
+        private set
+
+    private val columns by derivedStateOf { launcher.settings.columns }
+    internal val icons: IconGrid by derivedStateOf { IconGrid(columns) }
+    internal val geometry: HomeGeometry by derivedStateOf { HomeGeometry(icons) }
+    private val map: HomeMap by derivedStateOf { HomeMap.of(launcher.layout, launcher.apps, columns) }
+
+    /** An empty Dock only takes up space while something can be put into it. */
+    internal val hasDock: Boolean by derivedStateOf { map.dock.isNotEmpty() || editing }
+
+    /** 0..1 as icons first appear after boot. */
+    internal val arrival = Animatable(0f)
+    private var arrived = false
+
+    /** How strongly icons wobble, and the clock they all wobble to; it only runs while they do. */
+    internal val wobble = Animatable(0f)
+    internal val clock = mutableFloatStateOf(0f)
+    private var clockJob: Job? = null
+
+    /** Composed tiles, including those that are shrinking away. */
+    internal val composed = mutableStateListOf<HomeTile>()
+    private val tiles = HashMap<String, HomeTile>()
+
+    /** The arrangement the tiles were last sent to. */
+    private var shown = HomeMap.Empty
+
+    private var focusKey: String? = null
+    private var slot = Slot(0, 0)
+
+    /** The column last chosen sideways; moving through shorter rows comes back to it. */
+    private var column = 0
+    private var awaited: String? = null
+    private var displaced: String? = null
+    private var highlighted: AppInfo? = null
+    private var pressed: HomeTile? = null
+    private var immersed by mutableStateOf(false)
+    private var scrollTarget = 0f
+
+    /** The row in view: the focused one, or the one a carried app hovers over. */
+    private var viewRow by mutableIntStateOf(0)
+
+    init {
+        launcher.scope.launch { snapshotFlow { map }.collect { sync() } }
+        launcher.scope.launch { snapshotFlow { immersed && !launcher.shelf.canEnter }.collect { if (it) leaveShelf() } }
+    }
+
+    // region Keys
+
+    override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
+        sync()
+        awaited = null
+        return when {
+            immersed -> shelfKey(key, phase)
+            editing -> editKey(key, phase)
+            isMove(key, phase) -> moveFocus(key, phase) || key == TvKey.Up && phase == KeyPhase.Press && enterShelf()
+            key == TvKey.Select -> {
+                press(phase)
+                if (phase == KeyPhase.Click) openFocused()
+                if (phase == KeyPhase.LongPress) openMenu()
+                true
+            }
+            key == TvKey.Back && phase == KeyPhase.Click -> {
+                if (slot.row != shown.first?.row) returnToTop()
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun shelfKey(key: TvKey, phase: KeyPhase): Boolean {
+        if (launcher.shelf.onKey(key, phase)) return true
+        val leaves = key == TvKey.Down && isMove(key, phase) || key == TvKey.Back && phase == KeyPhase.Click
+        if (leaves) leaveShelf()
+        return leaves
+    }
+
+    /** Everything but a direction at an edge is used, so that no button leaves edit mode halfway. */
+    private fun editKey(key: TvKey, phase: KeyPhase): Boolean {
+        if (isMove(key, phase)) return when {
+            mergeTarget != null -> hoverOver(key)
+            carried != null -> carry(key)
+            else -> moveFocus(key, phase)
+        }
+        when (key) {
+            TvKey.Select -> {
+                press(phase)
+                when (phase) {
+                    KeyPhase.Click -> if (mergeTarget != null) merge() else if (carried != null) drop() else pickUp()
+                    KeyPhase.LongPress -> if (carried != null) toggleMerge() else openMenu()
+                    else -> Unit
+                }
+            }
+            TvKey.PlayPause -> if (phase == KeyPhase.Click) { if (carried != null) toggleMerge() else openMenu() }
+            TvKey.Back, TvKey.Menu -> if (phase == KeyPhase.Click) { if (mergeTarget != null) cancelMerge() else finishEditing() }
+            else -> Unit
+        }
+        return true
+    }
+
+    /** The remote's button travelling down into the tile and back up. */
+    private fun press(phase: KeyPhase) {
+        pressed?.pressed = false
+        pressed = null
+        if (phase != KeyPhase.Press) return
+        pressed = focusKey?.let { tiles[it] }?.also { it.pressed = true }
+    }
+
+    private fun openFocused() {
+        val key = focusKey ?: return
+        val from = rectOf(key) ?: return
+        when (val node = shown.nodeAt(slot)) {
+            is GridNode.App -> launcher.app(node.id)?.let { launcher.launch(it, from) }
+            is GridNode.Folder -> launcher.open(Overlay.Folder(node.folderId, from))
+            null -> Unit
+        }
+    }
+
+    private fun openMenu() {
+        val from = focusKey?.let { rectOf(it) } ?: return
+        val target = when (val node = shown.nodeAt(slot)) {
+            is GridNode.App -> MenuTarget.App(node.id)
+            is GridNode.Folder -> MenuTarget.Folder(node.folderId)
+            null -> return
+        }
+        launcher.open(Overlay.ContextMenu(target, from))
+    }
+
+    // endregion
+
+    // region Focus
+
+    private fun moveFocus(direction: TvKey, phase: KeyPhase): Boolean {
+        val to = shown.step(slot, direction, column) ?: return false
+        if (to.row == slot.row) column = to.column
+        focusSlot(to, held = phase == KeyPhase.Repeat)
+        return true
+    }
+
+    private fun focusSlot(to: Slot, held: Boolean = false) {
+        focusKey = shown.nodeAt(to)?.key
+        slot = to
+        settle(Motion.scroll(), held)
+    }
+
+    /** Brings everything that depends on focus in line with it: the tiles' states, the page and the Top Shelf. */
+    private fun settle(spec: FiniteAnimationSpec<Offset>, held: Boolean = false, snap: Boolean = false) {
+        val focus = focusKey.takeIf { !immersed }
+        for (tile in tiles.values) {
+            tile.focused = tile.key == focus
+            tile.lifted = tile.key == carried
+            send(tile, homeOf(tile.key), spec, snap)
+        }
+        viewRow = (mergeTarget?.let { shown.slotOf(it) } ?: slot).row
+        val to = geometry.scrollFor(viewRow, shown.gridRows, hasDock, editing)
+        if (to != scrollTarget || snap) {
+            scrollTarget = to
+            // A held direction outruns the page's usual spring; a stiffer one keeps the focused row on screen.
+            launcher.scope.launch { if (snap) scroll.snapTo(to) else scroll.animateTo(to, if (held) Motion.panelOut() else Motion.scroll()) }
+        }
+        if (slot.row == 0 || highlighted?.id !in launcher.apps) highlight(shown.dock.getOrNull(slot.column.takeIf { slot.row == 0 } ?: 0)?.id)
+    }
+
+    /** The Dock app whose titles the Top Shelf shows. It stays while focus is in the grid. */
+    private fun highlight(id: String?) {
+        val app = id?.let { launcher.app(it) }
+        if (app === highlighted) return
+        highlighted = app
+        launcher.shelf.show(app)
+    }
 
     /** Back to the first Dock icon, scrolling and leaving edit mode as needed. */
-    fun returnToTop() {}
-
-    /** Icons start to wobble and the tile with this key (GridNode.key, or an app id in the Dock) is picked up. */
-    fun beginEditing(key: String) {}
-
-    /** Where a tile currently is on the canvas, in px at focus scale 1, or null when off screen. */
-    fun rectOf(key: String): Rect? = null
+    fun returnToTop() {
+        sync()
+        finishEditing()
+        leaveShelf()
+        column = 0
+        shown.first?.let { focusSlot(it) }
+    }
 
     /** Moves focus to a tile, scrolling to it; used after an overlay changed the layout. */
-    fun focus(key: String) {}
+    fun focus(key: String) {
+        sync()
+        val on = if (key in shown) key else shown.folderHolding(key)
+        // The store may still be working on the change that brings it here.
+        awaited = key.takeIf { on != key }
+        val to = on?.let { shown.slotOf(it) } ?: return
+        column = to.column
+        focusSlot(to)
+    }
+
+    /** Where a tile currently is on the canvas, in px at focus scale 1, or null when off screen. */
+    fun rectOf(key: String): Rect? {
+        val tile = tiles[key] ?: return null
+        val at = tile.position.value
+        val top = at.y + pageOffset
+        if (tile !in composed || top >= Tv.CanvasHeight || top + icons.iconHeight <= 0f) return null
+        return Rect(Offset(at.x, top) * density, Size(icons.iconWidth, icons.iconHeight) * density)
+    }
+
+    // endregion
+
+    // region Top Shelf
+
+    private fun enterShelf(): Boolean {
+        if (slot.row != 0 || !launcher.shelf.canEnter) return false
+        launcher.shelf.enter()
+        immersed = true
+        settle(Motion.scroll())
+        launcher.scope.launch { immersion.animateTo(1f, Motion.scroll()) }
+        return true
+    }
+
+    private fun leaveShelf() {
+        if (!immersed) return
+        launcher.shelf.exit()
+        immersed = false
+        settle(Motion.scroll())
+        launcher.scope.launch { immersion.animateTo(0f, Motion.scroll()) }
+    }
+
+    // endregion
+
+    // region Edit mode
+
+    /** Icons start to wobble and the tile with this key (GridNode.key, or an app id in the Dock) is picked up. */
+    fun beginEditing(key: String) {
+        sync()
+        leaveShelf()
+        editing = true
+        focus(key)
+        awaited = null
+        if (key == focusKey) pickUp()
+        if (clockJob?.isActive == true) {
+            launcher.scope.launch { wobble.animateTo(1f, Motion.focusOut()) }
+            return
+        }
+        clockJob = launcher.scope.launch {
+            val start = withFrameNanos { it }
+            launch { wobble.animateTo(1f, Motion.focusOut()) }
+            do { withFrameNanos { clock.floatValue = (it - start) / 1e9f } } while (editing || wobble.value > 0f)
+        }
+    }
+
+    private fun finishEditing() {
+        if (!editing) return
+        cancelMerge()
+        carried = null
+        displaced = null
+        editing = false
+        settle(Motion.reflow())
+        launcher.scope.launch { wobble.animateTo(0f, Motion.focusOut()) }
+    }
+
+    private fun pickUp() {
+        carried = focusKey ?: return
+        displaced = null
+        settle(Motion.scroll())
+    }
+
+    private fun drop() {
+        carried = null
+        displaced = null
+        launcher.services.system.playSound(UiSound.Select)
+        settle(Motion.scroll())
+    }
+
+    private fun carry(direction: TvKey): Boolean {
+        val key = carried ?: return false
+        val before = (launcher.services.layout.layout.value ?: return false).fitDock(columns)
+        val after = before.carry(key, direction, column, columns, displaced) ?: return false
+        displaced = when {
+            key !in after.dock -> null
+            key in before.dock -> displaced
+            else -> before.dock.lastOrNull { it !in after.dock }
+        }
+        if (direction == TvKey.Left || direction == TvKey.Right) {
+            val inDock = after.dock.indexOf(key)
+            column = if (inDock >= 0) inDock else after.grid.indexOfFirst { it.key == key } % columns
+        }
+        launcher.services.layout.update { after }
+        return true
+    }
+
+    /**
+     * There is no finger to hold an icon over another one, so a folder takes a step of its own: the carried app stops
+     * pushing others aside and hovers over its neighbour, directions choose another, and Select drops it in.
+     */
+    private fun toggleMerge() {
+        val from = carried?.let { shown.slotOf(it) } ?: return
+        if (mergeTarget != null) return cancelMerge()
+        val isApp = shown.nodeAt(from) is GridNode.App
+        val target = NeighbourOrder.firstNotNullOfOrNull { shown.step(from, it, from.column)?.takeIf { slot -> slot.row > 0 } }
+        if (isApp && target != null) hoverAt(target) else launcher.hint.edge()
+    }
+
+    private fun hoverOver(direction: TvKey): Boolean {
+        val from = mergeTarget?.let { shown.slotOf(it) } ?: return false
+        val own = carried?.let { shown.slotOf(it) }
+        var to = shown.step(from, direction, from.column) ?: return false
+        if (to == own) to = shown.step(to, direction, to.column) ?: return false
+        if (to.row == 0) return false
+        hoverAt(to)
+        return true
+    }
+
+    private fun hoverAt(slot: Slot) {
+        unwrap()
+        mergeTarget = shown.nodeAt(slot)?.key
+        tiles[mergeTarget]?.let { tile ->
+            tile.wrapped = true
+            launcher.scope.launch { tile.wrap.animateTo(1f, Motion.panelIn()) }
+        }
+        tiles[carried]?.let { tile -> launcher.scope.launch { tile.hover.animateTo(1f, Motion.reflow()) } }
+        settle(Motion.reflow())
+    }
+
+    private fun unwrap() {
+        val tile = mergeTarget?.let { tiles[it] } ?: return
+        launcher.scope.launch {
+            tile.wrap.animateTo(0f, Motion.panelOut())
+            tile.wrapped = false
+        }
+    }
+
+    private fun cancelMerge() {
+        if (mergeTarget == null) return
+        unwrap()
+        mergeTarget = null
+        tiles[carried]?.let { tile -> launcher.scope.launch { tile.hover.animateTo(0f, Motion.reflow()) } }
+        settle(Motion.reflow())
+    }
+
+    private fun merge() {
+        val app = carried ?: return
+        val target = mergeTarget?.let { shown.slotOf(it) }?.let { shown.nodeAt(it) } ?: return
+        carried = null
+        displaced = null
+        mergeTarget = null
+        launcher.services.system.playSound(UiSound.Select)
+        when (target) {
+            is GridNode.App -> {
+                val folder = GridNode.Folder(UUID.randomUUID().toString(), NEW_FOLDER, listOf(target.id, app))
+                awaited = folder.key
+                launcher.services.layout.update { it.createFolder(folder.folderId, folder.name, target.id, app) }
+            }
+            is GridNode.Folder -> {
+                awaited = target.key
+                tiles[target.key]?.let { tile ->
+                    launcher.scope.launch {
+                        tile.wrap.animateTo(0f, Motion.release())
+                        tile.wrapped = false
+                    }
+                }
+                launcher.services.layout.update { it.addToFolder(target.folderId, app) }
+            }
+        }
+    }
+
+    // endregion
+
+    // region Tiles
+
+    /** Sends tiles where the current layout wants them. Cheap when nothing has changed. */
+    private fun sync() {
+        val next = map
+        if (next === shown) return
+        val before = shown
+        shown = next
+        repairFocus(before)
+
+        for (node in before.nodes) if (node.key !in next) dismiss(node, before)
+        for (node in next.nodes) {
+            val tile = tiles[node.key] ?: create(node.key, before)
+            dress(tile, node)
+        }
+        // Rows in view must be there at once; stream() brings the others.
+        for (tile in tiles.values) if (abs(next.slotOf(tile.key)!!.row - slot.row) <= 1) compose(tile)
+        settle(Motion.reflow(), snap = before.columns != next.columns || !arrived)
+    }
+
+    private fun repairFocus(before: HomeMap) {
+        val next = shown
+        if (carried?.let { it in next } == false) {
+            mergeTarget?.let { tiles[it] }?.let { unwrap() }
+            mergeTarget = null
+            carried = null
+        }
+        if (mergeTarget?.let { it in next } == false) cancelMerge()
+        val wanted = awaited?.takeIf { it in next }
+        if (wanted != null) awaited = null
+        val key = wanted ?: focusKey?.takeIf { it in next }
+        val to = when {
+            before.isEmpty -> next.first
+            key != null -> next.slotOf(key)
+            else -> next.nearest(slot)
+        } ?: Slot(0, 0)
+        // Carrying an icon through short rows must not change the column it aims for.
+        if (to != slot && carried == null) column = to.column
+        slot = to
+        focusKey = next.nodeAt(to)?.key
+    }
+
+    private fun create(key: String, before: HomeMap): HomeTile {
+        val slot = shown.slotOf(key)!!
+        // An app taken out of a folder comes from there.
+        val origin = before.folderHolding(key)?.let { tiles[it] }?.position?.value ?: homeOf(key)
+        val presence = when {
+            !arrived -> if (slot.row > ROWS_ON_SCREEN) 1f else 0f
+            // A folder that forms around an app takes over from the outline that was already there.
+            (shown.nodeAt(slot) as? GridNode.Folder)?.apps?.any { it in before } == true -> 0.7f
+            else -> 0f
+        }
+        val tile = HomeTile(key, origin, presence)
+        tiles[key] = tile
+        if (arrived) launcher.scope.launch { tile.presence.animateTo(1f, Motion.panelIn()) }
+        return tile
+    }
+
+    private fun dress(tile: HomeTile, node: GridNode) {
+        when (node) {
+            is GridNode.App -> {
+                val app = launcher.app(node.id) ?: return
+                tile.label = app.label
+                tile.image = app.art.tile
+            }
+            is GridNode.Folder -> {
+                tile.label = node.name
+                tile.isFolder = true
+                val icons = node.apps.take(FolderArt.SHOWN).mapNotNull { launcher.app(it)?.art?.tile }
+                if (icons == tile.baked) return
+                tile.baked = icons
+                launcher.scope.launch {
+                    val image = withContext(Dispatchers.Default) { FolderArt.bake(icons) }
+                    if (tile.baked === icons) tile.image = image
+                }
+            }
+        }
+    }
+
+    /** Shrinks a tile away: on the spot, or into the folder that took its app. */
+    private fun dismiss(node: GridNode, before: HomeMap) {
+        val tile = tiles.remove(node.key) ?: return
+        tile.focused = false
+        if (tile !in composed) return
+        val folder = shown.folderHolding(node.key)
+        val formed = folder != null && folder !in before
+        launcher.scope.launch {
+            if (folder != null && !formed) launch { tile.position.animateTo(homeOf(folder), Motion.reflow()) }
+            if (folder != null) launch { tile.hover.animateTo(1f, Motion.reflow()) }
+            tile.presence.animateTo(0f, Motion.panelOut())
+            composed.remove(tile)
+        }
+    }
+
+    private fun homeOf(key: String): Offset {
+        val target = mergeTarget
+        if (key == carried && target != null) {
+            val over = geometry.place(shown.slotOf(target) ?: slot, hasDock, dockFocused = false)
+            return over + Offset(icons.iconWidth * 0.17f, icons.iconHeight * 0.2f)
+        }
+        return geometry.place(shown.slotOf(key) ?: slot, hasDock, dockFocused = slot.row == 0 && !immersed && target == null)
+    }
+
+    private fun send(tile: HomeTile, to: Offset, spec: FiniteAnimationSpec<Offset>, snap: Boolean) {
+        if (tile.target == to) return
+        tile.target = to
+        val jump = snap || tile !in composed
+        launcher.scope.launch { if (jump) tile.position.snapTo(to) else tile.position.animateTo(to, spec) }
+    }
+
+    private fun compose(tile: HomeTile) {
+        if (tiles[tile.key] === tile && tile !in composed) composed += tile
+    }
+
+    // endregion
+
+    // region Drawing
+
+    /** Canvas px per point. */
+    internal var density = 1f
+
+    /** Distance from page to canvas coordinates, in points. */
+    internal val pageOffset: Float get() = immersion.value * (Tv.CanvasHeight - geometry.dockTop + 24f) - scroll.value
+
+    /** Like [pageOffset], but stands still once the Dock is out of sight, so its glass is not redrawn for nothing. */
+    internal val dockOffset: Float by derivedStateOf { pageOffset.coerceAtLeast(-HomeGeometry.DOCK_BOTTOM) }
+
+    /** Icons cascade in once Home is first visible. Nothing waits for it. */
+    internal suspend fun arrive() {
+        if (arrived) return
+        snapshotFlow { launcher.topOverlay?.overlay?.backdrop != OverlayBackdrop.Opaque && !map.isEmpty }.first { it }
+        sync()
+        arrived = true
+        launcher.scope.launch { arrival.animateTo(1f, Motion.fade(420)) }
+        for (tile in tiles.values) {
+            val slot = shown.slotOf(tile.key) ?: continue
+            if (slot.row > ROWS_ON_SCREEN) continue
+            launcher.scope.launch {
+                delay(slot.row * 90L + slot.column * 32L)
+                tile.presence.animateTo(1f, Motion.panelIn())
+            }
+        }
+    }
+
+    /** Composes tiles a few per frame, nearest first, so that no single frame pays for a whole row of new icons. */
+    internal suspend fun stream() {
+        snapshotFlow { viewRow to map }.collectLatest { (row, _) ->
+            fun distance(tile: HomeTile) = shown.slotOf(tile.key)?.let { abs(it.row - row) } ?: Int.MAX_VALUE
+            val near = tiles.values.filter { it !in composed && distance(it) <= ROWS_AHEAD }.sortedBy(::distance)
+            for (batch in near.chunked(TILES_PER_FRAME)) {
+                withFrameNanos { }
+                batch.forEach(::compose)
+            }
+            // Only once everything has come to rest, and far away: composing them again costs more than keeping them.
+            delay(1_500)
+            composed.removeAll { it.key in tiles && distance(it) > ROWS_KEPT }
+        }
+    }
+
+    // endregion
+
+    private companion object {
+        const val NEW_FOLDER = "New Folder"
+        const val ROWS_ON_SCREEN = 2
+        const val ROWS_AHEAD = 4
+        const val ROWS_KEPT = 8
+        const val TILES_PER_FRAME = 2
+        val NeighbourOrder = listOf(TvKey.Right, TvKey.Left, TvKey.Down, TvKey.Up)
+    }
 }
