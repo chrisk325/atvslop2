@@ -37,7 +37,7 @@ fun ShelfBackground(launcher: LauncherState) {
             stage.layers.forEach { layer ->
                 scale(1f + DRIFT * (1f - layer.drift.value)) { drawFull(layer.art.sharp, layer.alpha.value) }
             }
-            drawScrims(launcher.home.immersion.value.coerceIn(0f, 1f))
+            drawScrims(launcher)
         }
         if (depth > 0f) stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
     })
@@ -51,7 +51,7 @@ internal class ShelfGlass(private val launcher: LauncherState, private val stage
         if (stage.layers.firstOrNull()?.let { it.alpha.value < 1f } != false) drawRect(TvColors.Panel, size = canvasSize())
         if (depth < 1f) {
             stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value) }
-            drawScrims(launcher.home.immersion.value.coerceIn(0f, 1f))
+            drawScrims(launcher)
         }
         if (depth > 0f) stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
     }
@@ -68,9 +68,12 @@ private fun DrawScope.drawFull(image: ImageBitmap, alpha: Float, filter: ColorFi
     )
 }
 
-private fun DrawScope.drawScrims(immersion: Float) {
-    if (immersion < 1f) drawFull(Scrim.rest, 1f - immersion)
-    if (immersion > 0f) drawFull(Scrim.full, immersion)
+private fun DrawScope.drawScrims(launcher: LauncherState) {
+    val titles = launcher.shelf.titlesShade.value
+    val open = launcher.home.immersion.value.coerceIn(0f, 1f)
+    if (titles < 1f) drawFull(Scrim.plain, 1f - titles)
+    if (titles * (1f - open) > 0f) drawFull(Scrim.titles, titles * (1f - open))
+    if (titles * open > 0f) drawFull(Scrim.hero, titles * open)
 }
 
 /** How much larger than the screen artwork arrives. */
@@ -84,8 +87,16 @@ private val Dimmed = ColorFilter.lighting(multiply = Color(0.74f, 0.74f, 0.74f),
  * it is a single quad however many gradients there are.
  */
 private object Scrim {
-    /** Under the clock, the row of cards and the Dock. */
-    val rest: ImageBitmap by lazy {
+    /** Under the clock and the Dock. */
+    val plain: ImageBitmap by lazy {
+        bake {
+            vertical(0f, 0.17f, from = 0.30f, to = 0f)
+            vertical(0.30f, 0.90f, from = 0f, to = 0.30f)
+        }
+    }
+
+    /** Also under a row of titles above the Dock. */
+    val titles: ImageBitmap by lazy {
         bake {
             vertical(0f, 0.17f, from = 0.36f, to = 0f)
             horizontal(0f, 0.42f, from = 0.28f, to = 0f)
@@ -94,8 +105,8 @@ private object Scrim {
         }
     }
 
-    /** Under the clock, the title at the left and the row at the bottom. */
-    val full: ImageBitmap by lazy {
+    /** Under the title at the left and the row at the bottom of the screen. */
+    val hero: ImageBitmap by lazy {
         bake {
             vertical(0f, 0.17f, from = 0.36f, to = 0f)
             horizontal(0f, 0.74f, from = 0.68f, to = 0f)

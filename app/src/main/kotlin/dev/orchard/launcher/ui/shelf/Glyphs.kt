@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.shelf
 
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -29,7 +30,7 @@ internal fun DrawScope.drawPlay(color: Color) {
 internal fun DrawScope.drawTitles(color: Color) {
     val w = size.width
     val stroke = Stroke(w * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val corner = androidx.compose.ui.geometry.CornerRadius(w * 0.13f)
+    val corner = CornerRadius(w * 0.13f)
     drawRoundRect(color, Offset(w * 0.2f, w * 0.32f), Size(w * 0.76f, w * 0.54f), corner, style = stroke)
     val behind = Path().apply {
         moveTo(w * 0.06f, w * 0.66f)

@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.shelf
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.design.GlassSource
+import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
@@ -62,6 +64,9 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         private set
 
     internal val focusedCard: CardState? by derivedStateOf { if (entered) page?.row?.focused else null }
+
+    /** 0..1: the shade behind the titles; apps without any show their scene clear. */
+    internal val titlesShade = Animatable(0f)
 
     /** px per canvas point, as laid out. */
     internal var density = 1f
@@ -164,6 +169,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (app == null) {
             page = null
             pages.show(null)
+            shadeTitles(false)
             updateScene()
             return
         }
@@ -182,7 +188,13 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
             pages.show(here, dx = dx, dy = if (dx == 0f) 1f else 0f, now = entered)
             if (entered) here.prepareNeighbours()
         }
+        shadeTitles(kind == ShelfPage.Kind.Titles)
         followFocus()
+    }
+
+    private fun shadeTitles(on: Boolean) {
+        val target = if (on) 1f else 0f
+        if (titlesShade.targetValue != target) scope.launch { titlesShade.animateTo(target, Motion.dissolve()) }
     }
 
     private fun wantsTitles(app: AppInfo): Boolean =

@@ -201,6 +201,7 @@ class FakeNowPlaying : NowPlayingSource {
 class FakeSystem : SystemActions {
     val log = mutableListOf<String>()
     var default = false
+    var network = NetworkState.Wifi
     private fun did(what: String): Boolean { log += what; return true }
     override fun launchApp(app: AppInfo) = did("launch:${app.packageName}")
     override fun openShelfItem(item: ShelfItem, app: AppInfo?) = did("title:${item.id}")
@@ -223,7 +224,7 @@ class FakeSystem : SystemActions {
     override fun openPowerMenu() = did("power")
     override fun memory() = 1740 to 2914
     override fun freeMemory(): Int { did("free"); return 312 }
-    override fun networkState() = NetworkState.Wifi
+    override fun networkState() = network
     override fun deviceName() = "Living Room"
     override fun playSound(sound: UiSound) { log += "sound:$sound" }
 }

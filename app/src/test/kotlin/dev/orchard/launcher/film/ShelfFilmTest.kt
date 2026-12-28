@@ -1,6 +1,7 @@
 package dev.orchard.launcher.film
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -8,6 +9,7 @@ import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.model.NetworkState
 import dev.orchard.launcher.model.ShelfAspect
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
@@ -173,6 +175,35 @@ class ShelfFilmTest {
         film.run(1200)
         film.still("shelf-dismissed")
         assertEquals("redmesa", film.launcher.shelf.focusedCard?.item?.id)
+    }
+
+    /** Animations must run in the draw phase alone: many frames, a handful of recompositions. */
+    @Test fun movingDoesNotRecomposeEveryFrame() {
+        val film = film()
+        fun recompositions(block: () -> Unit): Long {
+            fun total() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+            val before = total()
+            block()
+            return total() - before
+        }
+        film.highlight(FakeWorld.NUVIO)
+        val opening = recompositions { film.enter(settle = 1600) }
+        assertTrue("opening took $opening recompositions in 100 frames", opening <= 14)
+        val moving = recompositions { film.move(TvKey.Right, settle = 1600) }
+        assertTrue("a move took $moving recompositions in 100 frames", moving <= 8)
+        val changing = recompositions { film.highlight(FakeWorld.YOUTUBE, settle = 1600) }
+        assertTrue("another app took $changing recompositions in 100 frames", changing <= 16)
+        println("recompositions per 100 frames: opening $opening, moving $moving, another app $changing")
+    }
+
+    @Test fun offline() {
+        val world = FakeWorld()
+        world.system.network = NetworkState.Offline
+        val film = film(world)
+        film.highlight("com.spotify.tv.android")
+        film.still("shelf-offline")
+        rule.onNodeWithContentDescription("No Internet connection").assertExists()
+        rule.onNodeWithText("9:41").assertExists()
     }
 
     @Test fun theShelfInMotion() {

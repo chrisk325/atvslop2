@@ -47,7 +47,7 @@ internal fun PlainShelf(launcher: LauncherState, slot: Swap.Slot<ShelfPage>) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = slot.stay.value
-        translationX = -slot.dx * (1f - slot.stay.value) * 40.dp.toPx()
+        translationX = -slot.outX * (1f - slot.stay.value) * 40.dp.toPx()
         translationY = launcher.home.immersion.value * OPEN_TRAVEL.dp.toPx()
     }) {
         TvText(

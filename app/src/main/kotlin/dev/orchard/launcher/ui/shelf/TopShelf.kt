@@ -64,7 +64,7 @@ private fun TitleRow(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row: R
         val shift = if (below > 0f) below * ShelfMetrics.rowTravel(row.height) else below * PASSED_TRAVEL
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = slot.stay.value * row.presence.value * (1f - if (below > 0f) below else -below * 2.4f).coerceIn(0f, 1f)
-        translationX = -slot.dx * (1f - slot.stay.value) * LEAVE_TRAVEL.dp.toPx()
+        translationX = -slot.outX * (1f - slot.stay.value) * LEAVE_TRAVEL.dp.toPx()
         translationY = (bottom - row.height + shift).dp.toPx()
     }) {
         TvText(

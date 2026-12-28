@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
  */
 @Stable
 internal class Swap<T : Any>(private val scope: CoroutineScope, private val settleMillis: Long) {
-    /** [dx], [dy]: the direction focus travelled to get here. */
+    /** [dx], [dy]: the direction focus travelled to get here. [outX], [outY]: the one it left in. */
     @Stable
     class Slot<T>(val value: T, val dx: Float, val dy: Float) {
         /** Runs linearly 0..1 over [ENTER_MS]; see [part]. */
@@ -25,7 +25,22 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
 
         /** 1 while wanted, 0 = gone. */
         val stay = Animatable(1f)
+        var outX = 0f
+            private set
+        var outY = 0f
+            private set
         internal var leaving = false
+            private set
+
+        internal fun leave(dx: Float, dy: Float) {
+            leaving = true
+            outX = dx
+            outY = dy
+        }
+
+        internal fun remain() {
+            leaving = false
+        }
 
         /** Progress of the [index]th part to arrive, eased. */
         fun part(index: Float): Float {
@@ -45,7 +60,7 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
         val first = wanted == null
         wanted = value
         pending?.cancel()
-        slots.forEach { if (it.value !== value) leave(it) }
+        slots.forEach { if (it.value !== value) leave(it, dx, dy) }
         if (value == null) return
         val here = slots.firstOrNull { it.value === value }
         when {
@@ -66,13 +81,13 @@ internal class Swap<T : Any>(private val scope: CoroutineScope, private val sett
 
     private fun stay(slot: Slot<T>) {
         if (!slot.leaving) return
-        slot.leaving = false
+        slot.remain()
         scope.launch { slot.stay.animateTo(1f, Motion.fade(LEAVE_MS)) }
     }
 
-    private fun leave(slot: Slot<T>) {
+    private fun leave(slot: Slot<T>, dx: Float, dy: Float) {
         if (slot.leaving) return
-        slot.leaving = true
+        slot.leave(dx, dy)
         scope.launch {
             slot.stay.animateTo(0f, Motion.fade(LEAVE_MS))
             slots -= slot

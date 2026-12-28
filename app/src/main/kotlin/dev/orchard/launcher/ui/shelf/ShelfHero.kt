@@ -39,8 +39,9 @@ internal fun ShelfHero(launcher: LauncherState, slot: Swap.Slot<CardState>) {
         val shown = ((open - 0.35f) / 0.65f).coerceIn(0f, 1f)
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = shown * slot.stay.value
-        translationY = (1f - open) * -OPEN_TRAVEL.dp.toPx()
-        translationX = -slot.dx * (1f - slot.stay.value) * 28.dp.toPx()
+        val gone = (1f - slot.stay.value) * LEAVE_TRAVEL.dp.toPx()
+        translationX = -slot.outX * gone
+        translationY = -slot.outY * gone - (1f - open) * OPEN_TRAVEL.dp.toPx()
     }) {
         Column(Modifier.align(Alignment.BottomStart).padding(start = Tv.SafeX, bottom = (Tv.CanvasHeight - bottom).dp).width(980.dp)) {
             TvText(item.title, TvType.Title1.copy(lineBreak = LineBreak.Heading), Modifier.arriving(slot, TRAVEL) { 0f }, maxLines = 2)
@@ -88,6 +89,7 @@ internal fun ShelfHero(launcher: LauncherState, slot: Swap.Slot<CardState>) {
 
 private const val CLEARANCE = 46f
 private const val TRAVEL = 44f
+private const val LEAVE_TRAVEL = 28f
 
 /** The description comes down with the cards as the Dock leaves, staying clear of them all the way. */
 private const val OPEN_TRAVEL = 310f

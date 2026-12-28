@@ -210,12 +210,13 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
         if (x.targetValue != left) scope.launch { x.animateTo(left, Motion.reflow()) }
     }
 
-    /** Takes the artwork from memory if it is there, so the card's first frame already has it. */
-    fun peek(artwork: ArtworkLoader, width: Int, height: Int) {
-        val uri = item.artUri ?: return
-        if (uri == artUri) return
-        art = artwork.cachedThumbnail(uri, width, height) ?: return
+    /** Takes the artwork from memory if it is there, so the card's first frame already has it. False = [load] it. */
+    fun peek(artwork: ArtworkLoader, width: Int, height: Int): Boolean {
+        val uri = item.artUri ?: return true
+        if (uri == artUri) return true
+        art = artwork.cachedThumbnail(uri, width, height) ?: return false
         artUri = uri
+        return true
     }
 
     /** Loads what [peek] did not find. It fades in only if the card is [settled], not still arriving itself. */

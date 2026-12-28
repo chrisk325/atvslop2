@@ -60,11 +60,17 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
     val scale = LocalDensity.current.density * ShelfMetrics.CardScale
     val pixelWidth = (card.width * scale).toInt()
     val pixelHeight = (row.height * scale).toInt()
-    remember(item.artUri, pixelWidth, pixelHeight) { card.peek(artwork, pixelWidth, pixelHeight) }
-    LaunchedEffect(item.artUri, pixelWidth, pixelHeight) { card.load(artwork, pixelWidth, pixelHeight, settled = { slot.enter.value > 0.4f }) }
+    val loaded = remember(item.artUri, pixelWidth, pixelHeight) { card.peek(artwork, pixelWidth, pixelHeight) }
+    if (!loaded) {
+        LaunchedEffect(item.artUri, pixelWidth, pixelHeight) {
+            card.load(artwork, pixelWidth, pixelHeight, settled = { slot.enter.value > 0.4f })
+        }
+    }
     val art = card.art
     val picture = remember(art) { art?.let(::PictureBrush) }
-    val placeholder = remember(colors) { Brush.verticalGradient(listOf(lerp(colors.accent, TvColors.Panel, 0.75f), lerp(colors.accentDeep, TvColors.Panel, 0.6f))) }
+    val placeholder = remember(colors) {
+        Brush.verticalGradient(listOf(lerp(colors.accent, TvColors.Panel, 0.75f), lerp(colors.accentDeep, TvColors.Panel, 0.6f)))
+    }
 
     Box(
         Modifier
