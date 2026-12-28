@@ -1,0 +1,88 @@
+package dev.orchard.launcher.ui.shelf
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableStateListOf
+import dev.orchard.launcher.design.Motion
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Shows one thing at a time. The old one starts to leave at once; the new one is composed only when the choice has held
+ * still for [settleMillis], so running along the Dock or a row costs no more than a fade.
+ */
+@Stable
+internal class Swap<T : Any>(private val scope: CoroutineScope, private val settleMillis: Long) {
+    /** [dx], [dy]: the direction focus travelled to get here. */
+    @Stable
+    class Slot<T>(val value: T, val dx: Float, val dy: Float) {
+        /** Runs linearly 0..1 over [ENTER_MS]; see [part]. */
+        val enter = Animatable(0f)
+
+        /** 1 while wanted, 0 = gone. */
+        val stay = Animatable(1f)
+        internal var leaving = false
+
+        /** Progress of the [index]th part to arrive, eased. */
+        fun part(index: Float): Float {
+            val left = 1f - ((enter.value * ENTER_MS - index * STAGGER_MS) / PART_MS).coerceIn(0f, 1f)
+            return 1f - left * left * left
+        }
+    }
+
+    val slots = mutableStateListOf<Slot<T>>()
+    private var wanted: T? = null
+    private var pending: Job? = null
+
+    /** Everything already here leaves; [value] arrives, right away if [now]. */
+    fun show(value: T?, dx: Float = 0f, dy: Float = 0f, now: Boolean = false) {
+        val waiting = pending?.isActive == true
+        if (value === wanted && !(now && waiting)) return
+        val first = wanted == null
+        wanted = value
+        pending?.cancel()
+        slots.forEach { if (it.value !== value) leave(it) }
+        if (value == null) return
+        val here = slots.firstOrNull { it.value === value }
+        when {
+            here != null -> stay(here)
+            now || first -> arrive(value, dx, dy)
+            else -> pending = scope.launch {
+                delay(settleMillis)
+                arrive(value, dx, dy)
+            }
+        }
+    }
+
+    private fun arrive(value: T, dx: Float, dy: Float) {
+        val slot = Slot(value, dx, dy)
+        slots += slot
+        scope.launch { slot.enter.animateTo(1f, tween(ENTER_MS, easing = LinearEasing)) }
+    }
+
+    private fun stay(slot: Slot<T>) {
+        if (!slot.leaving) return
+        slot.leaving = false
+        scope.launch { slot.stay.animateTo(1f, Motion.fade(LEAVE_MS)) }
+    }
+
+    private fun leave(slot: Slot<T>) {
+        if (slot.leaving) return
+        slot.leaving = true
+        scope.launch {
+            slot.stay.animateTo(0f, Motion.fade(LEAVE_MS))
+            slots -= slot
+        }
+    }
+
+    companion object {
+        const val ENTER_MS = 620
+        private const val PART_MS = 420f
+        private const val STAGGER_MS = 40f
+        private const val LEAVE_MS = 150
+    }
+}
