@@ -61,7 +61,12 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                     val zoom = launcher.launchProgress.value
                     val cover = launcher.overlays.firstOrNull()
                     val covered = cover?.presence?.value ?: 0f
-                    val recede = if (cover?.overlay?.backdrop == OverlayBackdrop.Dim) 0f else 0.05f
+                    // Under a sheet that hides it, Home comes closer instead: drawing back would bare the screen's black edges.
+                    val recede = when (cover?.overlay?.backdrop) {
+                        OverlayBackdrop.Blur -> 0.05f
+                        OverlayBackdrop.Opaque -> -0.05f
+                        else -> 0f
+                    }
                     val s = 1f - recede * covered + 0.14f * zoom
                     scaleX = s
                     scaleY = s

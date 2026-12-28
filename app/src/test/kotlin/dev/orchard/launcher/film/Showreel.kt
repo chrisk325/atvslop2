@@ -2,6 +2,7 @@ package dev.orchard.launcher.film
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.TvKey.*
@@ -168,24 +169,38 @@ class ReelControlCenter : Reel("10-control-center", FakeWorld().apply {
 }
 
 class ReelSettings : Reel("11-settings-and-dock-editor") {
+    override fun Film.prepare() {
+        run(1200)
+        ui { home.focus(BuiltIn.Settings) }
+        run(1200)
+    }
     override fun Film.scene() {
-        ui { open(Overlay.Settings(null)) }
-        run(1300)
+        run(400)
+        press(Select, 1400)
         press(Down, 550); press(Down, 550); press(Up, 450); press(Up, 700)
         press(Select, 1100)
         press(Select, 1200)
-        press(Right, 500); press(Select, 700); press(Right, 600); press(Right, 600); press(Select, 800)
-        press(Down, 600); press(Down, 600); press(Select, 1000)
-        press(Back, 900); press(Back, 900); press(Back, 1200)
+        press(Up, 700); press(Select, 600); press(Left, 500); press(Left, 500); press(Left, 700); press(Select, 800)
+        press(Down, 500)
+        repeat(7) { press(Down, 110) }
+        run(500)
+        press(Select, 1000)
+        press(Up, 160); press(Up, 700)
+        press(Select, 1200)
+        press(Back, 900); press(Back, 900); press(Back, 1500)
     }
 }
 
-class ReelOnboarding : Reel("12-first-run", FakeWorld(LauncherSettings(onboardingDone = false, screensaverMinutes = 0))) {
+class ReelOnboarding : Reel("12-first-run", FakeWorld(LauncherSettings(onboardingDone = false, screensaverMinutes = 0)).apply {
+    shelf.hasAccess.value = false
+}) {
     override fun Film.prepare() = Unit
     override fun Film.scene() {
         run(3000)
-        repeat(5) { press(Select, 1700) }
-        run(900)
+        press(Select, 1900)
+        press(Down, 500); press(Select, 1900)
+        press(Down, 400); press(Down, 500); press(Select, 4200)
+        press(Select, 1800)
     }
 }
 

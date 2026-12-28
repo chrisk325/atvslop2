@@ -3,14 +3,14 @@ package dev.orchard.launcher.film
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.Overlay
-import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.ui.settings.PageId
 import dev.orchard.launcher.ui.settings.SettingsState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,27 +144,39 @@ class SettingsFilmTest {
         film.still("settings-about")
     }
 
-    /** Opening, moving through pages, editing the Dock and going back Home, as one clip. */
-    @Test fun tour() {
-        assumeTrue(System.getProperty("films") == "true")
+    /** What is changed in Settings is there on the real Home behind it, and Settings goes back to where its tile is now. */
+    @Test fun dockEditsShowOnHome() {
         film.start()
-        film.run(300)
-        film.record("settings")
-        film.run(200)
-        film.ui { open(Overlay.Settings(tile)) }
-        film.run(1_000)
-        repeat(4) { film.press(TvKey.Down, 170) }
-        film.run(300)
-        repeat(4) { film.press(TvKey.Up, 90) }
-        film.press(TvKey.Select, 800)
+        film.run(1_200)
+        val home = film.launcher.home
+        film.ui { home.focus(BuiltIn.Settings) }
+        film.run(900)
+        film.press(TvKey.Select, 1_200)
+        val dock = film.launcher.layout.dock
+        val before = dock.associateWith { home.rectOf(it) }
+
+        choose("Home Screen")
+        choose("Top Row Apps")
+        film.press(TvKey.Up, 500)
+        film.press(TvKey.Select, 300)
+        repeat(4) { film.press(TvKey.Left, 250) }
+        film.press(TvKey.Select, 300)
+        film.press(TvKey.Down, 300)
+        choose(film.launcher.app(dock[1])!!.label, settle = 500)
+        film.press(TvKey.Back, 700)
+        choose("Icon Size")
+        film.press(TvKey.Down, 300)
         film.press(TvKey.Select, 900)
-        film.press(TvKey.Up, 450)
-        film.press(TvKey.Select, 350)
-        repeat(3) { film.press(TvKey.Left, 260) }
-        film.press(TvKey.Select, 500)
-        film.press(TvKey.Back, 700)
-        film.press(TvKey.Back, 700)
-        film.press(TvKey.Back, 900)
-        film.cut()
+        val moved = listOf(dock[4], dock[0], dock[2], dock[3])
+        assertEquals(moved, film.launcher.layout.dock)
+
+        film.ui { closeAll() }
+        film.run(130)
+        film.still("settings-home-after-1")
+        film.run(1_200)
+        film.still("settings-home-after-2")
+        assertTrue(film.launcher.overlays.isEmpty())
+        assertEquals("first in the Dock on Home too", moved.sortedBy { home.rectOf(it)!!.left }, moved)
+        assertNotEquals(before[dock[0]], home.rectOf(dock[0]))
     }
 }

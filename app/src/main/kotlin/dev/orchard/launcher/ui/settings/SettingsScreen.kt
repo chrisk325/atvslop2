@@ -67,7 +67,7 @@ fun SettingsScreen(state: SettingsState) {
 @Composable
 private fun OpeningWindow(state: SettingsState, content: @Composable BoxScope.() -> Unit) {
     val presence = state.entry.presence
-    val anchor = state.overlay.anchor.takeUnless { state.launcher.settings.reduceMotion }
+    val anchor = remember(state.entry.closing) { state.tile() }.takeUnless { state.launcher.settings.reduceMotion }
     val density = LocalDensity.current.density
     val full = remember(density) { Rect(0f, 0f, Tv.CanvasWidth * density, Tv.CanvasHeight * density) }
     val sheet = remember(density) {

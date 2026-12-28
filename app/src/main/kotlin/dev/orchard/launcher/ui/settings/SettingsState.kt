@@ -9,7 +9,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.geometry.Rect
 import dev.orchard.launcher.BuildConfig
+import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
@@ -96,6 +99,11 @@ private class SystemStatus(
 
 @Stable
 class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val overlay: Overlay.Settings) : KeyTarget {
+    /** The tile this grew out of, or where that tile has gone since: a new icon size or Dock moves it. Null if it is out of sight. */
+    fun tile(): Rect? = Snapshot.withoutReadObservation {
+        if (overlay.anchor != null && entry.closing && entry.presence.value == 1f) launcher.home.rectOf(BuiltIn.Settings) else overlay.anchor
+    }
+
     private val system = launcher.services.system
 
     private var status by mutableStateOf(SystemStatus())
