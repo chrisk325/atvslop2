@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -57,18 +59,20 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
     val colors = slot.value.app.art
 
     val artwork = launcher.services.artwork
-    val scale = LocalDensity.current.density * ShelfMetrics.CardScale
-    val pixelWidth = (card.width * scale).toInt()
-    val pixelHeight = (row.height * scale).toInt()
+    val density = LocalDensity.current.density
+    val pixelWidth = ShelfMetrics.pixels(card.width, density)
+    val pixelHeight = ShelfMetrics.pixels(row.height, density)
     val loaded = remember(item.artUri, pixelWidth, pixelHeight) { card.peek(artwork, pixelWidth, pixelHeight) }
     if (!loaded) {
         LaunchedEffect(item.artUri, pixelWidth, pixelHeight) {
             card.load(artwork, pixelWidth, pixelHeight, settled = { slot.enter.value > 0.4f })
         }
     }
+    DisposableEffect(card) { onDispose { card.release() } }
     val art = card.art
     val picture = remember(art) { art?.let(::PictureBrush) }
-    val placeholder = remember(colors) {
+    val edge = remember(density) { Stroke(1.5f * density) }
+    val nameplate = remember(colors) {
         Brush.verticalGradient(listOf(lerp(colors.accent, TvColors.Panel, 0.75f), lerp(colors.accentDeep, TvColors.Panel, 0.6f)))
     }
 
@@ -82,7 +86,7 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
                 scaleX = lerp(0.82f, 1f, here)
                 scaleY = lerp(0.82f, 1f, here)
             }
-            .arriving(slot) { ((card.left - row.scroll.value) / (card.width + ShelfMetrics.CardGap)).coerceIn(0f, 4f) + 1f }
+            .arriving(slot, remember(slot, card) { Snapshot.withoutReadObservation { row.placeOf(card) } } + 1f)
             .size(width, height)
     ) {
         FocusTile(
@@ -94,18 +98,19 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
             pressed = focused && shelf.pressed,
             focusScale = ShelfMetrics.CardScale,
             motion = card.motion,
-            overlay = { Badges(item) },
+            overlay = { Badges(item, card.bare) },
         ) {
             val corner = CornerRadius(ShelfMetrics.CardCorner.dp.toPx())
             val reveal = card.reveal.value
-            if (picture == null || reveal < 1f) drawRoundRect(placeholder, cornerRadius = corner)
+            if (card.bare) {
+                drawRoundRect(nameplate, cornerRadius = corner)
+            } else if (picture == null || reveal < 1f) {
+                drawRoundRect(Placeholder, cornerRadius = corner)
+            }
             if (picture != null) drawRoundRect(picture, cornerRadius = corner, alpha = reveal)
             if (item.progress != null) drawRoundRect(BadgeShade, cornerRadius = corner)
-            val hairline = 1.5.dp.toPx()
-            drawRoundRect(
-                Edge, Offset(hairline / 2, hairline / 2), Size(size.width - hairline, size.height - hairline),
-                CornerRadius(corner.x - hairline / 2), style = Stroke(hairline),
-            )
+            val inset = edge.width / 2
+            drawRoundRect(Edge, Offset(inset, inset), Size(size.width - edge.width, size.height - edge.width), CornerRadius(corner.x - inset), style = edge)
         }
         Column(
             Modifier
@@ -118,20 +123,22 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
                     translationY = focus * (row.height * (ShelfMetrics.CardScale - 1f) / 2).dp.toPx()
                 }
         ) {
-            TvText(item.title, TvType.Caption1.copy(fontWeight = FontWeight.SemiBold))
-            item.subtitle?.let { TvText(it, TvType.Caption2, color = { Color(0xC4FFFFFF) }) }
+            TvText(item.title, NameStyle)
+            // What is left to watch is on the artwork already.
+            val line = item.subtitle?.takeIf { it != item.remaining } ?: item.metadata
+            if (line != null) TvText(line, TvType.Caption2, color = { Color(0xC4FFFFFF) })
         }
     }
 }
 
 @Composable
-private fun BoxScope.Badges(item: ShelfItem) {
-    if (item.artUri == null) {
+private fun BoxScope.Badges(item: ShelfItem, bare: Boolean) {
+    if (bare) {
         TvText(item.title, TvType.Callout, Modifier.align(Alignment.Center).padding(horizontal = 28.dp), maxLines = 3, align = TextAlign.Center)
     }
     if (item.isLive) {
         TvText(
-            "LIVE", TvType.Caption2.copy(fontWeight = FontWeight.Bold),
+            "LIVE", LiveStyle,
             Modifier
                 .align(Alignment.TopStart)
                 .padding(14.dp)
@@ -145,7 +152,7 @@ private fun BoxScope.Badges(item: ShelfItem) {
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Spacer(Modifier.size(20.dp).drawBehind { drawPlay(TvColors.Label) })
+            PlayGlyph(20.dp)
             ProgressBar(item.progress, 84.dp)
             item.remaining?.let { TvText(it, TvType.Caption2) }
         }
@@ -175,5 +182,8 @@ private class PictureBrush(private val image: ImageBitmap) : ShaderBrush() {
     }
 }
 
+private val NameStyle = TvType.Caption1.copy(fontWeight = FontWeight.SemiBold)
+private val LiveStyle = TvType.Caption2.copy(fontWeight = FontWeight.Bold)
 private val BadgeShade = Brush.verticalGradient(0.52f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.72f))
+private val Placeholder = Color(0x66787880)
 private val Edge = Color.White.copy(alpha = 0.10f)

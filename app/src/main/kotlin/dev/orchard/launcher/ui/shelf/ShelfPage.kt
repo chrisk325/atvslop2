@@ -110,6 +110,9 @@ internal class RowState(val id: String, index: Int, private val scope: Coroutine
         private set
     val focused: CardState? get() = cards.getOrNull(index)
 
+    /** How many cards from the left edge of the screen [card] is, up to the last one that fits. */
+    fun placeOf(card: CardState): Float = ((card.left - scrollTarget) / (card.width + ShelfMetrics.CardGap)).coerceIn(0f, 4f)
+
     /** Points scrolled, animated; and where that is heading. */
     val scroll = Animatable(0f)
     private var scrollTarget by mutableFloatStateOf(0f)
@@ -196,6 +199,10 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
         private set
     private var artUri: String? = null
 
+    /** The artwork cannot be had: the placeholder says the title instead. */
+    var bare by mutableStateOf(item.artUri == null)
+        private set
+
     /** 0..1: artwork that was not in memory yet fading over the placeholder. */
     val reveal = Animatable(1f)
 
@@ -204,6 +211,7 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
     }
 
     fun update(item: ShelfItem, left: Float, width: Float) {
+        if (item.artUri != this.item.artUri) bare = item.artUri == null
         this.item = item
         this.left = left
         this.width = width
@@ -223,11 +231,19 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
     suspend fun load(artwork: ArtworkLoader, width: Int, height: Int, settled: () -> Boolean) {
         val uri = item.artUri ?: return
         if (uri == artUri) return
-        val image = artwork.thumbnail(uri, width, height) ?: return
+        val image = artwork.thumbnail(uri, width, height)
+        bare = image == null && art == null
+        if (image == null) return
         val late = art == null && settled()
         if (late) reveal.snapTo(0f)
         art = image
         artUri = uri
         if (late) reveal.animateTo(1f, Motion.fade(260))
+    }
+
+    /** Off screen, the artwork is the loader's to keep or drop; a page must not hold on to all of its pictures. */
+    fun release() {
+        art = null
+        artUri = null
     }
 }

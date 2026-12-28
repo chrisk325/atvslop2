@@ -40,6 +40,9 @@ object ShelfMetrics {
     fun rowHeight(items: List<ShelfItem>): Float = if (items.all { it.aspect == ShelfAspect.Wide }) WideHeight else TallHeight
     fun cardWidth(item: ShelfItem, height: Float): Float = floor(height * item.aspect.ratio)
 
+    /** Size to decode artwork at for a card side of [points], sharp even while focused. */
+    fun pixels(points: Float, density: Float): Int = (points * density * CardScale).toInt()
+
     /** How far below its place the next row waits: just out of sight. */
     fun rowTravel(height: Float): Float = height + HeaderRise + (Tv.CanvasHeight - FullBottom) + 8f
 }

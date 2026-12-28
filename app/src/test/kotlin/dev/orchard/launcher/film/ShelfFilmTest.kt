@@ -5,7 +5,6 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.TvKey
@@ -15,7 +14,6 @@ import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRow
 import dev.orchard.launcher.model.ShelfRowKind
-import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,38 +22,44 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.math.abs
 
-/** The Top Shelf at rest, opening, filling the screen and changing between titles. Focus in the Dock is played by the test. */
+/** The Top Shelf at rest, opening, filling the screen and changing between titles. */
 @RunWith(RobolectricTestRunner::class)
 class ShelfFilmTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun film(world: FakeWorld = FakeWorld()) = Film(rule, world).apply { start() }
 
+    /** One quick press on the remote. */
+    private fun Film.move(key: TvKey, settle: Int = 1300): Boolean {
+        var used = false
+        ui { used = onKey(key, KeyPhase.Press); onKey(key, KeyPhase.Release) }
+        run(settle)
+        return used
+    }
+
+    /** Walks along the Dock to an app; [settle] is what passes after the last step. */
     private fun Film.highlight(pkg: String, settle: Int = 1300) {
-        ui { hint.moving(TvKey.Right); shelf.show(app(FakeWorld.id(pkg))) }
+        val dock = launcher.layout.dock
+        val steps = dock.indexOf(FakeWorld.id(pkg)) - dock.indexOf(launcher.shelf.app?.id)
+        repeat(abs(steps)) { move(if (steps > 0) TvKey.Right else TvKey.Left, if (it < abs(steps) - 1) 100 else 0) }
         run(settle)
     }
 
     private fun Film.enter(settle: Int = 1300) {
-        ui { hint.moving(TvKey.Up); shelf.enter(); scope.launch { home.immersion.animateTo(1f, Motion.scroll()) } }
-        run(settle)
+        move(TvKey.Up, settle)
     }
 
     private fun Film.exit(settle: Int = 1300) {
-        ui { shelf.exit(); scope.launch { home.immersion.animateTo(0f, Motion.scroll()) } }
+        ui { onKey(TvKey.Back, KeyPhase.Press); onKey(TvKey.Back, KeyPhase.Click); onKey(TvKey.Back, KeyPhase.Release) }
         run(settle)
     }
 
-    private fun Film.move(key: TvKey, settle: Int = 1300): Boolean {
-        var used = false
-        ui {
-            hint.moving(key)
-            used = shelf.onKey(key, KeyPhase.Press)
-            shelf.onKey(key, KeyPhase.Release)
-        }
-        run(settle)
-        return used
+    /** A contact sheet: a still every [every] ms. */
+    private fun Film.strip(name: String, count: Int, every: Int) = repeat(count) {
+        still("$name-${'a' + it}")
+        run(every)
     }
 
     @Test fun titlesOfTheHighlightedApp() {
@@ -107,10 +111,10 @@ class ShelfFilmTest {
         film.move(TvKey.Right)
         film.still("shelf-next-row")
         rule.onNodeWithText("Play").assertExists()
-        assertFalse(film.move(TvKey.Down, settle = 16))
+        assertEquals("glacier", film.launcher.shelf.focusedCard?.item?.id)
 
-        film.exit(settle = 180)
-        film.still("shelf-close-180ms")
+        film.move(TvKey.Down, settle = 60)
+        film.strip("shelf-close", count = 4, every = 70)
         film.run(1200)
         film.still("shelf-closed")
     }
@@ -161,6 +165,82 @@ class ShelfFilmTest {
         assertTrue(film.move(TvKey.Right))
         film.still("shelf-mixed-end")
         assertEquals("none", film.launcher.shelf.focusedCard?.item?.id)
+    }
+
+    /** Several quick steps along the Dock and along a row: nothing piles up, and what is in between never shows. */
+    @Test fun movingQuickly() {
+        val film = film()
+        film.run(1300)
+        repeat(4) { film.move(TvKey.Right, 90); film.still("quick-dock-${'a' + it}") }
+        film.run(1200)
+        repeat(4) { film.move(TvKey.Left, 90); film.still("quick-dock-${'e' + it}") }
+        film.strip("quick-dock-stop", count = 4, every = 110)
+        film.run(1200)
+
+        film.enter(settle = 60)
+        film.strip("quick-open", count = 6, every = 70)
+        film.exit(settle = 60)
+        film.strip("quick-close", count = 6, every = 70)
+        film.run(1200)
+        film.enter(settle = 150)
+        film.exit(settle = 120)
+        film.still("quick-open-undone-a")
+        film.enter(settle = 200)
+        film.still("quick-open-undone-b")
+        film.run(1200)
+
+        repeat(4) { film.move(TvKey.Right, 90); film.still("quick-row-${'a' + it}") }
+        film.strip("quick-row-stop", count = 4, every = 120)
+        film.run(1200)
+        film.move(TvKey.Down, 60)
+        film.strip("quick-rows", count = 6, every = 70)
+        film.move(TvKey.Up, 90)
+        film.move(TvKey.Down, 90)
+        film.strip("quick-rows-again", count = 2, every = 200)
+        assertEquals(1, film.launcher.shelf.heroes.slots.count { it.stay.value == 1f })
+    }
+
+    @Test fun artworkThatArrivesLate() {
+        val world = FakeWorld()
+        world.artwork.latency = 1_400
+        val film = film(world)
+        film.run(300)
+        film.strip("late-boot", count = 4, every = 400)
+        film.run(2000)
+        film.highlight(FakeWorld.YOUTUBE, settle = 300)
+        film.strip("late-dock", count = 4, every = 400)
+        film.run(2000)
+        film.enter()
+        film.move(TvKey.Right, 300)
+        film.strip("late-title", count = 4, every = 400)
+    }
+
+    /** Snow, sky and sunlit fruit behind white text, with the longest names an app might send. */
+    @Test fun longNamesOnBrightArtwork() {
+        val world = FakeWorld()
+        val about = "Four siblings come home for one last harvest and find that the orchard, the house and the debts have been left to " +
+            "somebody none of them has ever heard of, who arrives on the evening train with a suitcase full of letters and no intention of leaving."
+        fun item(id: String, title: String, sub: String, meta: String) =
+            ShelfItem(id, FakeWorld.NUVIO, title, sub, about, meta, "art:$id", ShelfAspect.Wide, 0.4f, "1 h 12 min left")
+        world.shelf.shelves.value = mapOf(
+            FakeWorld.NUVIO to ShelfContent(FakeWorld.NUVIO, listOf(ShelfRow("cw", "Continue Watching", ShelfRowKind.ContinueWatching, listOf(
+                item(
+                    "orchardfilm", "The Unexpected Inheritance of the Four Children of Anselm Whitlock-Harrington",
+                    "S12 E104 · In Which the Evening Train Is Late Once More and Nobody Minds", "Family · 2022 · 1 h 41 min",
+                ),
+                item("glacier", "Under the Glacier: Three Winters", "S1 E1 · Ice", "Documentary · 2024"),
+                item("redmesa", "Donaudampfschifffahrtsgesellschaftskapitän", "S1 E2", "Drama · 2020"),
+            )))),
+        )
+        val film = film(world)
+        film.run(1500)
+        film.still("bright-rest")
+        film.enter()
+        film.still("bright-open-a")
+        film.move(TvKey.Right)
+        film.still("bright-open-b")
+        film.move(TvKey.Right)
+        film.still("bright-open-c")
     }
 
     @Test fun dismissingTheFocusedTitle() {

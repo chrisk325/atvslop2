@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.util.fastForEach
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.design.GlassSource
@@ -34,12 +35,12 @@ fun ShelfBackground(launcher: LauncherState) {
     Spacer(Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
         val depth = launcher.home.depth.coerceIn(0f, 1f)
         if (depth < 1f) {
-            stage.layers.forEach { layer ->
+            stage.layers.fastForEach { layer ->
                 scale(1f + DRIFT * (1f - layer.drift.value)) { drawFull(layer.art.sharp, layer.alpha.value) }
             }
             drawScrims(launcher)
         }
-        if (depth > 0f) stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
     })
 }
 
@@ -50,10 +51,10 @@ internal class ShelfGlass(private val launcher: LauncherState, private val stage
         val depth = launcher.home.depth.coerceIn(0f, 1f)
         if (stage.layers.firstOrNull()?.let { it.alpha.value < 1f } != false) drawRect(TvColors.Panel, size = canvasSize())
         if (depth < 1f) {
-            stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value) }
+            stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value) }
             drawScrims(launcher)
         }
-        if (depth > 0f) stage.layers.forEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
     }
 }
 

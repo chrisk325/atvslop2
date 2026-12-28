@@ -60,16 +60,19 @@ private fun TitleRow(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row: R
     Box(Modifier.graphicsLayer {
         // How many rows below its place this one is; negative once focus has moved on past it.
         val below = row.slot.value - page.position.value
-        val bottom = lerp(ShelfMetrics.RestBottom, ShelfMetrics.FullBottom, launcher.home.immersion.value)
+        val immersion = launcher.home.immersion.value
+        val bottom = lerp(ShelfMetrics.RestBottom, ShelfMetrics.FullBottom, immersion)
+        // All but the first row belong to the full screen; leaving it from there, they are gone before the Dock is back.
+        val room = lerp(1f, (2.5f * immersion - 1.5f).coerceIn(0f, 1f), row.slot.value.coerceIn(0f, 1f))
         val shift = if (below > 0f) below * ShelfMetrics.rowTravel(row.height) else below * PASSED_TRAVEL
         compositingStrategy = CompositingStrategy.ModulateAlpha
-        alpha = slot.stay.value * row.presence.value * (1f - if (below > 0f) below else -below * 2.4f).coerceIn(0f, 1f)
+        alpha = room * slot.stay.value * row.presence.value * (1f - if (below > 0f) below else -below * 2.4f).coerceIn(0f, 1f)
         translationX = -slot.outX * (1f - slot.stay.value) * LEAVE_TRAVEL.dp.toPx()
         translationY = (bottom - row.height + shift).dp.toPx()
     }) {
         TvText(
-            row.title, TvType.Callout.copy(fontWeight = FontWeight.SemiBold),
-            Modifier.offset(ShelfMetrics.SafeX.dp, -ShelfMetrics.HeaderRise.dp).arriving(slot) { 0f },
+            row.title, HeaderStyle,
+            Modifier.offset(ShelfMetrics.SafeX.dp, -ShelfMetrics.HeaderRise.dp).arriving(slot, 0f),
         )
         Box(Modifier.graphicsLayer { translationX = (ShelfMetrics.SafeX - row.scroll.value).dp.toPx() }) {
             // One more card per frame: the later ones are still invisible, and no single frame pays for them all.
@@ -88,8 +91,8 @@ private fun TitleRow(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row: R
 }
 
 /** Slides and fades in as the part of [slot] numbered [index], from the side focus is heading to. */
-internal fun <T> Modifier.arriving(slot: Swap.Slot<T>, travel: Float = 72f, index: () -> Float): Modifier = graphicsLayer {
-    val here = slot.part(index())
+internal fun <T> Modifier.arriving(slot: Swap.Slot<T>, index: Float, travel: Float = 72f): Modifier = graphicsLayer {
+    val here = slot.part(index)
     compositingStrategy = CompositingStrategy.ModulateAlpha
     alpha = here
     translationX = slot.dx * (1f - here) * travel.dp.toPx()
@@ -99,3 +102,4 @@ internal fun <T> Modifier.arriving(slot: Swap.Slot<T>, travel: Float = 72f, inde
 /** Rows that focus has passed only drift a little: the next title's description is right above them. */
 private const val PASSED_TRAVEL = 150f
 private const val LEAVE_TRAVEL = 40f
+private val HeaderStyle = TvType.Callout.copy(fontWeight = FontWeight.SemiBold)

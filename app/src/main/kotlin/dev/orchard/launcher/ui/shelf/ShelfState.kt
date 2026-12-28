@@ -6,6 +6,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.util.lerp
 import dev.orchard.launcher.BuiltIn
@@ -24,7 +25,9 @@ import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.ShelfAspect
 import dev.orchard.launcher.model.ShelfContent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -51,10 +54,10 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         private set
 
     /** [page] as drawn: it follows once the Dock's highlight holds still. */
-    internal val pages = Swap<ShelfPage>(launcher.scope, SETTLE_MS)
+    internal val pages = Swap<ShelfPage>(launcher.scope)
 
     /** The focused title's description while the shelf fills the screen. */
-    internal val heroes = Swap<CardState>(launcher.scope, HERO_SETTLE_MS)
+    internal val heroes = Swap<CardState>(launcher.scope)
 
     internal var entered by mutableStateOf(false)
         private set
@@ -73,6 +76,9 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private var shelves: Map<String, ShelfContent> = emptyMap()
     private var hasAccess = true
+
+    /** Home has had its chance to highlight an app, so if none is, the Dock is empty. */
+    private var booted = false
     private var settings: LauncherSettings = launcher.services.settings.settings.value
 
     /** Whether the highlighted app has any titles to move up to. */
@@ -82,6 +88,12 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         scope.launch { services.shelf.shelves.collect { shelves = it; refresh() } }
         scope.launch { services.shelf.hasAccess.collect { hasAccess = it; refresh() } }
         scope.launch { services.settings.settings.collect { settings = it; refresh() } }
+        scope.launch {
+            snapshotFlow { launcher.ready }.first { it }
+            delay(BOOT_GRACE_MS)
+            booted = true
+            updateScene()
+        }
     }
 
     fun show(app: AppInfo?) {
@@ -99,6 +111,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         pages.show(page, now = true)
         page?.prepareNeighbours()
         heroes.show(page?.row?.focused, now = true)
+        warmUp()
     }
 
     fun exit() {
@@ -147,17 +160,19 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private fun openMenu(page: ShelfPage) {
         val card = page.row?.focused ?: return
-        launcher.open(Overlay.ContextMenu(MenuTarget.Title(card.item), rectOf(card)))
+        // Where it settles: the press that opens the menu is just letting go.
+        launcher.open(Overlay.ContextMenu(MenuTarget.Title(card.item), rectOf(card, ShelfMetrics.CardScale)))
     }
 
-    private fun scaleOf(card: CardState): Float = lerp(1f, ShelfMetrics.CardScale, card.motion.focus.value)
+    /** As FocusTile draws it: grown by focus, pushed in by the click that opens it. */
+    private fun scaleOf(card: CardState): Float =
+        lerp(1f, ShelfMetrics.CardScale, card.motion.focus.value) * (1f - 0.07f * card.motion.press.value)
 
-    /** A card of the current row as it is on screen right now, in canvas px. */
-    private fun rectOf(card: CardState): Rect {
+    /** A card of the current row exactly as it is on screen right now, scale included, in canvas px. */
+    private fun rectOf(card: CardState, scale: Float = scaleOf(card)): Rect {
         val row = page?.row ?: return Rect.Zero
         val left = ShelfMetrics.SafeX + card.x.value - row.scroll.value
         val bottom = lerp(ShelfMetrics.RestBottom, ShelfMetrics.FullBottom, launcher.home.immersion.value)
-        val scale = scaleOf(card)
         val growX = card.width * (scale - 1f) / 2
         val growY = row.height * (scale - 1f) / 2
         return Rect((left - growX) * density, (bottom - row.height - growY) * density, (left + card.width + growX) * density, (bottom + growY) * density)
@@ -184,8 +199,8 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (here !== page) {
             page = here
             // Up and down leave the direction at 0: then the titles rise into place instead.
-            val dx = launcher.hint.dx
-            pages.show(here, dx = dx, dy = if (dx == 0f) 1f else 0f, now = entered)
+            val dx = launcher.hint.dx * travel
+            pages.show(here, dx = dx, dy = if (dx == 0f) travel else 0f, now = entered)
             if (entered) here.prepareNeighbours()
         }
         shadeTitles(kind == ShelfPage.Kind.Titles)
@@ -197,11 +212,14 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (titlesShade.targetValue != target) scope.launch { titlesShade.animateTo(target, Motion.dissolve()) }
     }
 
+    /** With Reduce Motion things fade in place. */
+    private val travel get() = if (settings.reduceMotion) 0f else 1f
+
     private fun wantsTitles(app: AppInfo): Boolean =
         app.id != BuiltIn.Settings && app.packageName !in settings.mutedShelves && (settings.showContinueWatching || settings.showChannels)
 
     private fun followFocus() {
-        if (entered) heroes.show(page?.row?.focused, dx = launcher.hint.dx, dy = launcher.hint.dy)
+        if (entered) heroes.show(page?.row?.focused, dx = launcher.hint.dx * travel, dy = launcher.hint.dy * travel)
         updateScene()
     }
 
@@ -218,9 +236,12 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
     /** The focused title's own artwork, once loaded. */
     private var titleScene: SceneArt? = null
     private var sceneJob: Job? = null
+    private var warmUpJob: Job? = null
 
     private fun updateScene() {
         val app = app
+        // At boot, wait for the highlighted app instead of fading in a wallpaper only to replace it.
+        if (app == null && !booted) return
         val uri = page?.row?.focused?.item?.artUri
         val next = when {
             !settings.dynamicBackground || app == null -> Scene.Wallpaper(settings.wallpaper)
@@ -230,25 +251,74 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (next == scene) return
         scene = next
         titleScene = null
+        val running = sceneJob?.isActive == true || stage.layers.size > 1
+        warmUpJob?.cancel()
         sceneJob?.cancel()
         sceneJob = scope.launch {
-            if (stage.current != null) delay(SCENE_DEBOUNCE_MS)
-            val artwork = services.artwork
-            if (next is Scene.Title) titleScene = artwork.scene(next.uri)
-            val art = titleScene ?: if (next is Scene.Wallpaper || app == null) artwork.wallpaper(settings.wallpaper) else artwork.appScene(app)
-            stage.show(art, drifts = !settings.reduceMotion)
+            if (stage.current != null) delay(if (running) RUN_DEBOUNCE_MS else SCENE_DEBOUNCE_MS)
+            stage.show(load(next, app), drifts = !settings.reduceMotion)
+            warmUp()
+        }
+    }
+
+    private suspend fun load(next: Scene, app: AppInfo?): SceneArt = coroutineScope {
+        val artwork = services.artwork
+        if (next is Scene.Title && app != null) {
+            // Over a slow network the app's colours stand in, rather than the artwork of the title before.
+            val late = launch {
+                delay(if (stage.current == null) FIRST_LATE_MS else LATE_MS)
+                stage.show(artwork.appScene(app), drifts = false)
+            }
+            titleScene = artwork.scene(next.uri)
+            late.cancel()
+        }
+        titleScene ?: if (next is Scene.Wallpaper || app == null) artwork.wallpaper(settings.wallpaper) else artwork.appScene(app)
+    }
+
+    /** Once everything has come to rest, decodes what one more step to either side would show. The loader bounds it. */
+    private fun warmUp() {
+        warmUpJob?.cancel()
+        warmUpJob = scope.launch {
+            delay(WARM_UP_MS)
+            if (launcher.resumed && launcher.topOverlay == null) loadNeighbours()
+        }
+    }
+
+    private suspend fun loadNeighbours() {
+        val row = page?.row
+        if (entered && row != null) {
+            for (step in intArrayOf(1, -1)) row.cards.getOrNull(row.index + step)?.item?.artUri?.let { services.artwork.scene(it) }
+            return
+        }
+        val dock = launcher.layout.dock
+        val here = dock.indexOf(app?.id)
+        if (here < 0) return
+        for (step in intArrayOf(1, -1)) {
+            val beside = dock.getOrNull(here + step)?.let { launcher.app(it) } ?: continue
+            val items = shelves[beside.packageName]?.rows?.firstOrNull { it.items.isNotEmpty() }?.items ?: continue
+            val height = ShelfMetrics.rowHeight(items)
+            for (item in items.take(CARDS_IN_VIEW)) {
+                val width = ShelfMetrics.pixels(ShelfMetrics.cardWidth(item, height), density)
+                item.artUri?.let { services.artwork.thumbnail(it, width, ShelfMetrics.pixels(height, density)) }
+            }
+            if (settings.dynamicBackground) items.first().artUri?.let { services.artwork.scene(it) }
         }
     }
 
     // endregion
 
     private companion object {
-        const val SETTLE_MS = 90L
-
-        /** Longer than the first repeats of a held button are apart. */
-        const val HERO_SETTLE_MS = 135L
-
         /** Running along the Dock must not decode an artwork for every app passed. */
         const val SCENE_DEBOUNCE_MS = 120L
+        const val RUN_DEBOUNCE_MS = 170L
+
+        /** Longer than decoding a stored artwork takes on a slow box. */
+        const val LATE_MS = 900L
+
+        /** At boot the alternative is a black screen. */
+        const val FIRST_LATE_MS = 200L
+        const val WARM_UP_MS = 800L
+        const val BOOT_GRACE_MS = 250L
+        const val CARDS_IN_VIEW = 5
     }
 }
