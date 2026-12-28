@@ -194,8 +194,12 @@ class OverlayStateTest {
         assertEquals(app.id, source.key)
         assertEquals(1100f, source.rect.width, 40f)
         assertEquals(960f, source.rect.center.x, 1f)
-        film.run(1200)
+        film.press(Back, settle = 1500)
+        assertNull(launcher.launchSource)
+        assertEquals("taken back, it is a card again", Overlay.Switcher, launcher.topOverlay?.overlay)
+        film.press(Select, settle = 2000)
         assertTrue("launch:${app.packageName}" in log)
+        assertTrue(launcher.overlays.isEmpty())
     }
 
     // endregion

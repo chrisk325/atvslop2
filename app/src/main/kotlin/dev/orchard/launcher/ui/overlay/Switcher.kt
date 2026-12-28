@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -55,13 +56,14 @@ import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /** The App Switcher: recent apps as a deck of large cards, the newest in front. */
 @Stable
@@ -117,8 +119,15 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
 
     private fun open() {
         val app = cards.getOrNull(index) ?: return
-        launcher.launch(app, SwitcherDeck.front.scaledBy(mix(1f, SwitcherDeck.PRESSED, press.value)) * density, posters[app.id] ?: app.art.tile, SwitcherDeck.RADIUS * density)
-        launcher.close(entry)
+        launcher.launch(
+            app, SwitcherDeck.front * density, posters[app.id] ?: app.art.tile, SwitcherDeck.RADIUS * density,
+            pressed = press.value * (1f - SwitcherDeck.PRESSED) / PRESS_DEPTH,
+        )
+        // The deck stays where it is and sinks into the dark; it leaves once the app covers it, or not at all if Back takes the app back.
+        launcher.scope.launch {
+            snapshotFlow { launcher.launchSource == null || launcher.launchProgress.value > 0.98f }.first { it }
+            if (launcher.launchSource != null) launcher.close(entry)
+        }
     }
 
     private fun closeApp() {
