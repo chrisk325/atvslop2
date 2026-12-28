@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.shelf
 
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TestMonotonicFrameClock
 import dev.orchard.launcher.BuiltIn
@@ -54,6 +55,9 @@ class ShelfStateTest {
             LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system)
         }
         launcher = LauncherState(services, backgroundScope + TestMonotonicFrameClock(backgroundScope))
+        runCurrent()
+        // Home shows its first Dock app once it sees the layout; that must not come in the middle of a test.
+        Snapshot.sendApplyNotifications()
         runCurrent()
         block()
     }
