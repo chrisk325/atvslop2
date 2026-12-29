@@ -33,28 +33,31 @@ fun ShelfBackground(launcher: LauncherState) {
     val stage = launcher.shelf.stage
     // Its own layer, so a dissolve re-records these few quads and nothing else on Home.
     Spacer(Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
-        val depth = launcher.home.depth.coerceIn(0f, 1f)
-        if (depth < 1f) {
+        val veil = launcher.home.veil
+        if (veil < 1f) {
             stage.layers.fastForEach { layer ->
                 scale(1f + DRIFT * (1f - layer.drift.value)) { drawFull(layer.art.sharp, layer.alpha.value) }
             }
             drawScrims(launcher)
         }
-        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (veil > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * veil, Dimmed) }
     })
 }
 
-/** The blurred counterpart of [ShelfBackground], for the glass above it. */
+/**
+ * The blurred counterpart of [ShelfBackground], for the glass above it. With a [fixed] veil it stands still while the
+ * page scrolls, so glass that shows it need not be drawn again.
+ */
 @Stable
-internal class ShelfGlass(private val launcher: LauncherState, private val stage: SceneStage) : GlassSource {
+internal class ShelfGlass(private val launcher: LauncherState, private val stage: SceneStage, private val fixed: Float? = null) : GlassSource {
     override fun DrawScope.drawScene() {
-        val depth = launcher.home.depth.coerceIn(0f, 1f)
+        val veil = fixed ?: launcher.home.veil
         if (stage.layers.firstOrNull()?.let { it.alpha.value < 1f } != false) drawRect(TvColors.Panel, size = canvasSize())
-        if (depth < 1f) {
+        if (veil < 1f) {
             stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value) }
-            drawScrims(launcher)
+            drawScrims(launcher, open = if (fixed != null) 0f else launcher.home.immersion.value.coerceIn(0f, 1f))
         }
-        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (veil > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * veil, Dimmed) }
     }
 }
 
@@ -69,9 +72,8 @@ private fun DrawScope.drawFull(image: ImageBitmap, alpha: Float, filter: ColorFi
     )
 }
 
-private fun DrawScope.drawScrims(launcher: LauncherState) {
+private fun DrawScope.drawScrims(launcher: LauncherState, open: Float = launcher.home.immersion.value.coerceIn(0f, 1f)) {
     val titles = launcher.shelf.titlesShade.value
-    val open = launcher.home.immersion.value.coerceIn(0f, 1f)
     if (titles < 1f) drawFull(Scrim.plain, 1f - titles)
     if (titles * (1f - open) > 0f) drawFull(Scrim.titles, titles * (1f - open))
     if (titles * open > 0f) drawFull(Scrim.hero, titles * open)

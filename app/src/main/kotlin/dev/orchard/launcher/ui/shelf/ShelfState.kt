@@ -47,6 +47,10 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
     /** The blurred scene behind Home; the Dock's glass samples it. Never changes identity. */
     val glass: GlassSource = ShelfGlass(launcher, stage)
 
+    /** The same scene as it is with the page at the top, and with the grid in view. */
+    internal val glassAtTop: GlassSource = ShelfGlass(launcher, stage, fixed = 0f)
+    internal val glassInGrid: GlassSource = ShelfGlass(launcher, stage, fixed = 1f)
+
     var app by mutableStateOf<AppInfo?>(null)
         private set
 

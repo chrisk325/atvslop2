@@ -59,6 +59,15 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** 0 at the Dock .. 1 once the first grid row has focus. Drives the background's blur and the shelf sliding away. */
     val depth: Float get() = (scroll.value / geometry.firstScroll(hasDock)).coerceIn(0f, 1f)
 
+    /**
+     * How much of the blurred background has replaced the sharp one, 0..1. Two full-screen pictures on top of each other
+     * are the most expensive thing on Home, so the change is over well before the page has come to rest.
+     */
+    val veil: Float get() {
+        val t = ((depth - VEIL_FROM) / (VEIL_TO - VEIL_FROM)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
     /** Top edge of the Dock's pane at rest, in canvas points. The Top Shelf has the space above it. */
     val dockTop: Float get() = geometry.dockTop
 
@@ -238,7 +247,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         if (to != scrollTarget || snap) {
             scrollTarget = to
             // A held direction outruns the page's usual spring; a stiffer one keeps the focused row on screen.
-            launcher.scope.launch { if (snap) scroll.snapTo(to) else scroll.animateTo(to, if (held) Motion.panelOut() else Motion.scroll()) }
+            launcher.scope.launch { if (snap) scroll.snapTo(to) else scroll.animateTo(to, if (held) Motion.fastPage() else Motion.page()) }
         }
         if (slot.row == 0) highlight(shown.dock.getOrNull(slot.column)?.id)
         else if (!editing && highlighted?.id !in shown.dock.map { it.id }) highlight(shown.dock.firstOrNull()?.id)
@@ -618,9 +627,6 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** Distance from page to canvas coordinates, in points. */
     internal val pageOffset: Float get() = immersion.value * (Tv.CanvasHeight - geometry.dockTop + 24f) - scroll.value
 
-    /** Like [pageOffset], but stands still once the Dock is out of sight, so its glass is not redrawn for nothing. */
-    internal val dockOffset: Float by derivedStateOf { pageOffset.coerceAtLeast(-geometry.dockBottom) }
-
     /** Icons cascade in once Home is first visible. Nothing waits for it. */
     internal suspend fun arrive() {
         if (arrived) return
@@ -643,9 +649,16 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         snapshotFlow { viewRow to map }.collectLatest { (row, _) ->
             fun distance(tile: HomeTile) = shown.slotOf(tile.key)?.let { abs(it.row - row) } ?: Int.MAX_VALUE
             val near = tiles.values.filter { it !in composed && distance(it) <= ROWS_AHEAD }.sortedBy(::distance)
-            for (batch in near.chunked(TILES_PER_FRAME)) {
+            val (soon, later) = near.partition { distance(it) <= ROWS_SOON }
+            for (batch in soon.chunked(TILES_PER_FRAME)) {
                 withFrameNanos { }
                 batch.forEach(::compose)
+            }
+            // Nobody sees these yet, and while the page moves every frame has better things to do.
+            for (tile in later) {
+                snapshotFlow { scroll.isRunning }.first { !it }
+                withFrameNanos { }
+                compose(tile)
             }
             // Only once everything has come to rest, and far away: composing them again costs more than keeping them.
             delay(1_500)
@@ -658,10 +671,13 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     private companion object {
         const val NEW_FOLDER = "New Folder"
         const val ROWS_ON_SCREEN = 2
+        const val ROWS_SOON = 2
         const val ROWS_AHEAD = 4
         const val ROWS_KEPT = 8
         const val TILES_PER_FRAME = 2
         const val HOVER_SIZE = 0.54f
+        const val VEIL_FROM = 0.03f
+        const val VEIL_TO = 0.72f
 
         /** After this long an app on its way into a folder is as good as there. */
         const val LANDING_MS = 170L

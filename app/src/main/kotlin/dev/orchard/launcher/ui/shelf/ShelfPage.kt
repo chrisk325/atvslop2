@@ -145,7 +145,7 @@ internal class RowState(val id: String, index: Int, private val scope: Coroutine
             card.right > scrollTarget + ShelfMetrics.SafeWidth -> card.right - ShelfMetrics.SafeWidth
             else -> scrollTarget
         }.coerceAtMost(most)
-        if (scroll.targetValue != scrollTarget) scope.launch { scroll.animateTo(scrollTarget, Motion.scroll()) }
+        if (scroll.targetValue != scrollTarget) scope.launch { scroll.animateTo(scrollTarget, Motion.page()) }
     }
 
     fun update(row: ShelfRow, keepFocus: Boolean) {

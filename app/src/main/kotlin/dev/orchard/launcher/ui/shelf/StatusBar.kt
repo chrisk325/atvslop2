@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.Tv
@@ -70,16 +71,16 @@ fun StatusBar(launcher: LauncherState) {
         translationY = -40.dp.toPx() * gone
     }) {
         Row(
-            Modifier.align(Alignment.TopEnd).padding(top = 44.dp, end = Tv.SafeX),
-            horizontalArrangement = Arrangement.spacedBy(18.dp),
+            Modifier.align(Alignment.TopEnd).padding(top = 34.dp, end = Tv.SafeX),
+            horizontalArrangement = Arrangement.spacedBy(28.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (offline) {
-                Spacer(Modifier.size(30.dp).semantics { contentDescription = "No Internet connection" }.drawWithCache {
+                Spacer(Modifier.size(52.dp).semantics { contentDescription = "No Internet connection" }.drawWithCache {
                     onDrawBehind { drawOffline(TvColors.Label) }
                 })
             }
-            if (settings.showClock) TvText(formatTime(time, settings.clock24h), TvType.Callout)
+            if (settings.showClock) TvText(formatTime(time, settings.clock24h), ClockStyle)
         }
     }
 }
@@ -90,4 +91,6 @@ internal fun formatTime(time: LocalTime, use24h: Boolean): String {
     return "${if (use24h) hour.toString().padStart(2, '0') else hour.toString()}:$minute"
 }
 
+/** To be read from across the room. */
+private val ClockStyle = TvType.Title1.copy(fontWeight = FontWeight.Bold)
 private const val NETWORK_POLL_MS = 15_000L

@@ -29,6 +29,10 @@ object Motion {
     /** Scrolling a page, or moving the dock and shelf. */
     fun <T> scroll(): FiniteAnimationSpec<T> = FineSpring(1f, 150f)
 
+    /** [scroll] and its faster sibling for something measured in points, where a tenth is nothing to see. */
+    fun <T> page(): FiniteAnimationSpec<T> = FineSpring(1f, 150f, threshold = 0.1f)
+    fun <T> fastPage(): FiniteAnimationSpec<T> = FineSpring(1f, 480f, threshold = 0.1f)
+
     /** Icons flowing out of the way while one is being moved. */
     fun <T> reflow(): FiniteAnimationSpec<T> = FineSpring(0.82f, 260f)
 
@@ -54,10 +58,10 @@ object Motion {
  * Compose ends a spring as soon as it is within 0.01 of its target. For a progress from 0 to 1 that carries something
  * across the screen this is a jump of 20 pixels in the last frame, so here it runs on until there is nothing to see.
  */
-private class FineSpring<T>(private val dampingRatio: Float, private val stiffness: Float) : FiniteAnimationSpec<T> {
+private class FineSpring<T>(private val dampingRatio: Float, private val stiffness: Float, private val threshold: Float = 0.0005f) : FiniteAnimationSpec<T> {
     override fun <V : AnimationVector> vectorize(converter: TwoWayConverter<T, V>): VectorizedFiniteAnimationSpec<V> {
         @Suppress("UNCHECKED_CAST")
-        val threshold = if (converter === Float.VectorConverter) AnimationVector1D(0.0005f) as V else null
+        val threshold = if (converter === Float.VectorConverter) AnimationVector1D(threshold) as V else null
         return VectorizedSpringSpec(dampingRatio, stiffness, threshold)
     }
 }

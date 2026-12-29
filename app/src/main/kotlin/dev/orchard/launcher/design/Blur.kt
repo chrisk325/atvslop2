@@ -44,6 +44,8 @@ object Blur {
             boxPass(b, a, HEIGHT, WIDTH, radius)
         }
         out.setPixels(a, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        // Lets the GPU skip blending, and whatever lies below.
+        out.setHasAlpha(false)
         return out
     }
 

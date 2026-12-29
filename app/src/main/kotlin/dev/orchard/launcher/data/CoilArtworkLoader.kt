@@ -177,6 +177,7 @@ class CoilArtworkLoader(
     private fun remember(key: String, sharp: Bitmap): SceneArt {
         val blurred = Blur.bake(sharp)
         val (accent, _) = TileBaker.accents(blurred)
+        sharp.setHasAlpha(false)
         return SceneArt(key, sharp.toGpu(), blurred.toGpu(), Color(accent)).also { scenes.put(key, it) }
     }
 
