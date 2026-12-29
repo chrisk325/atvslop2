@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import dev.orchard.launcher.design.WindowGrabber
 import dev.orchard.launcher.input.KeyRouter
+import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.system.HomeRequest
 import dev.orchard.launcher.system.HomeRequests
 import dev.orchard.launcher.system.PerformanceGovernor
@@ -35,7 +36,7 @@ class MainActivity : ComponentActivity() {
         val app = application as OrchardApp
         app.attach(this)
         launcher = LauncherState(app.services, uiScope)
-        keys = KeyRouter(launcher)
+        keys = KeyRouter(launcher) { launcher.settings.switcherButton }
         governor = app.governor
         window.setFormat(PixelFormat.OPAQUE)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
@@ -64,8 +65,14 @@ class MainActivity : ComponentActivity() {
         launcher.open(overlay)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        if (!launcher.textInputActive && keys.dispatch(event)) true else super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val learner = launcher.buttonLearner
+        if (learner != null && SpareButtons.isSpare(event.keyCode)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) learner(event.keyCode)
+            return true
+        }
+        return if (!launcher.textInputActive && keys.dispatch(event)) true else super.dispatchKeyEvent(event)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -73,10 +80,12 @@ class MainActivity : ComponentActivity() {
         launcher.onResume()
         governor.watch(window)
         HomeRequests.receiver = ::handle
+        HomeRequests.learner = { code -> launcher.buttonLearner?.let { it(code); true } ?: false }
     }
 
     override fun onPause() {
         HomeRequests.receiver = null
+        HomeRequests.learner = null
         governor.unwatch()
         keys.cancel()
         launcher.onPause()

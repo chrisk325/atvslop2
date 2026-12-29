@@ -5,7 +5,12 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
 
-enum class TvKey { Up, Down, Left, Right, Select, Back, Menu, PlayPause }
+enum class TvKey {
+    Up, Down, Left, Right, Select, Back, Menu, PlayPause,
+
+    /** The button the user picked to open the App Switcher. */
+    Switcher,
+}
 
 enum class KeyPhase {
     /** The button went down. Directions act here. */
@@ -34,8 +39,37 @@ val TvKey.isDirection: Boolean get() = this == TvKey.Up || this == TvKey.Down ||
 /** True for the phases in which a direction moves focus. */
 fun isMove(key: TvKey, phase: KeyPhase): Boolean = key.isDirection && (phase == KeyPhase.Press || phase == KeyPhase.Repeat)
 
-/** Turns raw remote [KeyEvent]s into [TvKey] phases: long press, and evenly paced repeats that speed up while held. */
-class KeyRouter(private val target: KeyTarget) {
+/** Remote buttons that can be given a job of the user's choice. */
+object SpareButtons {
+    const val NONE = KeyEvent.KEYCODE_UNKNOWN
+
+    /** Without these the launcher, or the TV, could no longer be used. */
+    private val taken = setOf(
+        KeyEvent.KEYCODE_UNKNOWN, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BACK,
+        KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_TV_POWER,
+        KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN,
+    )
+
+    fun isSpare(code: Int) = code !in taken
+
+    private val names = mapOf(
+        KeyEvent.KEYCODE_PROG_RED to "Red", KeyEvent.KEYCODE_PROG_GREEN to "Green", KeyEvent.KEYCODE_PROG_YELLOW to "Yellow",
+        KeyEvent.KEYCODE_PROG_BLUE to "Blue", KeyEvent.KEYCODE_VOLUME_MUTE to "Mute", KeyEvent.KEYCODE_TV_INPUT to "Input",
+        KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "Play/Pause", KeyEvent.KEYCODE_ASSIST to "Assistant", KeyEvent.KEYCODE_VOICE_ASSIST to "Assistant",
+    )
+
+    /** "Red", "Channel Up", "Button 3". */
+    fun nameOf(code: Int): String = names[code] ?: KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_").let { raw ->
+        if (raw.all(Char::isDigit)) "Button $raw" else raw.split('_').joinToString(" ") { it.lowercase().replaceFirstChar(Char::uppercase) }
+    }
+}
+
+/**
+ * Turns raw remote [KeyEvent]s into [TvKey] phases: long press, and evenly paced repeats that speed up while held.
+ * [switcherButton] is the key code that opens the App Switcher, or [SpareButtons.NONE]; it wins over the button's usual job.
+ */
+class KeyRouter(private val target: KeyTarget, private val switcherButton: () -> Int = { SpareButtons.NONE }) {
     private val handler = Handler(Looper.getMainLooper())
     private var down: TvKey? = null
     private var longPressed = false
@@ -49,7 +83,8 @@ class KeyRouter(private val target: KeyTarget) {
     }
 
     fun dispatch(event: KeyEvent): Boolean {
-        val key = map(event.keyCode) ?: return false
+        val chosen = event.keyCode != SpareButtons.NONE && event.keyCode == switcherButton()
+        val key = if (chosen) TvKey.Switcher else map(event.keyCode) ?: return false
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) press(key) else repeat(key)
             KeyEvent.ACTION_UP -> release(key)

@@ -404,7 +404,6 @@ def main(only):
             continue
         im = finish(paint(np.random.default_rng(100 + i)), seed=i, grain=0.005)
         im.resize((1280, 720), Image.LANCZOS).save(WALLPAPERS / f"wallpaper_{name}.webp", quality=88, method=6)
-        im.resize((1280, 720), Image.LANCZOS).save(DEMO / f"wallpaper-{name}.jpg", quality=88)
         print("wallpaper", name)
     for i, (name, paint) in enumerate(ART.items()):
         if only and name not in only:

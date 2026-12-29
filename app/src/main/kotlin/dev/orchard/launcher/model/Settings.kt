@@ -41,5 +41,9 @@ data class LauncherSettings(
     val screensaverMinutes: Int = 5,
     /** Take over the Home button through the accessibility service. */
     val homeButtonOverride: Boolean = true,
+    /** Pressing Back twice on Home opens the App Switcher. */
+    val doubleBackSwitcher: Boolean = true,
+    /** Key code of the remote button that opens the App Switcher; 0 = none. */
+    val switcherButton: Int = 0,
     val onboardingDone: Boolean = false,
 )

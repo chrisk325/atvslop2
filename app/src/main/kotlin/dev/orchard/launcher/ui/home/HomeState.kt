@@ -122,6 +122,9 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     // region Keys
 
+    /** Neither in the Top Shelf nor moving apps around: Back has nothing to leave. */
+    val atRest: Boolean get() = !immersed && !editing
+
     override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
         sync()
         if (phase == KeyPhase.Press) awaited = null

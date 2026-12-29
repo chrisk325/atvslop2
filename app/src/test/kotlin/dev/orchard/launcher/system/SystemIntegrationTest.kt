@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.orchard.launcher.MainActivity
 import dev.orchard.launcher.OrchardApp
@@ -15,6 +16,7 @@ import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.ShelfItem
+import dev.orchard.launcher.input.SpareButtons
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,6 +35,7 @@ import org.robolectric.annotation.Config
 class SystemIntegrationTest {
     @After fun forgetTheWindow() {
         HomeRequests.receiver = null
+        HomeRequests.learner = null
     }
 
     private val app get() = RuntimeEnvironment.getApplication() as OrchardApp
@@ -77,6 +80,30 @@ class SystemIntegrationTest {
         assertNull(shadowOf(app).nextStartedActivity)
         controller.pause().stop().destroy()
         assertNull(HomeRequests.receiver)
+    }
+
+    @Test fun `the button chosen for the App Switcher works in other apps, and only that one is taken`() {
+        val service = Robolectric.buildService(HomeKeyService::class.java).create().get()
+        val onKey = HomeKeyService::class.java.getDeclaredMethod("onKeyEvent", KeyEvent::class.java).apply { isAccessible = true }
+        fun tap(code: Int): Boolean {
+            val down = onKey.invoke(service, KeyEvent(KeyEvent.ACTION_DOWN, code)) as Boolean
+            return onKey.invoke(service, KeyEvent(KeyEvent.ACTION_UP, code)) as Boolean && down
+        }
+        assertFalse(tap(KeyEvent.KEYCODE_PROG_RED))
+        app.services.settings.update { it.copy(switcherButton = KeyEvent.KEYCODE_PROG_RED) }
+        assertTrue(tap(KeyEvent.KEYCODE_PROG_RED))
+        assertEquals(MainActivity::class.java.name, shadowOf(service).nextStartedActivity.component?.className)
+        assertFalse(tap(KeyEvent.KEYCODE_PROG_BLUE))
+        assertFalse(tap(KeyEvent.KEYCODE_DPAD_UP))
+
+        HomeRequests.receiver = {}
+        assertFalse("the launcher in front handles it itself", tap(KeyEvent.KEYCODE_PROG_RED))
+        val learnt = mutableListOf<Int>()
+        HomeRequests.learner = { learnt += it; true }
+        assertTrue(tap(KeyEvent.KEYCODE_PROG_GREEN))
+        assertFalse("not up for choice", tap(KeyEvent.KEYCODE_DPAD_CENTER))
+        assertEquals(listOf(KeyEvent.KEYCODE_PROG_GREEN), learnt)
+        app.services.settings.update { it.copy(switcherButton = SpareButtons.NONE) }
     }
 
     @Test fun `the Home service replaces a stock launcher but leaves the rest of its package alone`() {

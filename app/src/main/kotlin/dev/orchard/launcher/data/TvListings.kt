@@ -44,7 +44,13 @@ internal data class ListedTitle(
 internal data class ListedChannel(val id: Long, val packageName: String, val name: String?, val browsable: Boolean)
 
 /** Everything apps currently publish for home screens. */
-internal data class TvListings(val watchNext: List<ListedTitle>, val channels: List<ListedChannel>, val programs: List<ListedTitle>) {
+internal data class TvListings(
+    val watchNext: List<ListedTitle>,
+    val channels: List<ListedChannel>,
+    val programs: List<ListedTitle>,
+    /** Installed apps that play YouTube videos, whether they publish anything or not. */
+    val youtubePlayers: Set<String> = emptySet(),
+) {
     companion object {
         val None = TvListings(emptyList(), emptyList(), emptyList())
     }

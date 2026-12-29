@@ -123,7 +123,11 @@ class LaunchSource(
 
 /** The launcher's single source of truth. UI state holders hang off it and talk to each other through it. */
 @Stable
-class LauncherState(val services: LauncherServices, val scope: CoroutineScope) : KeyTarget {
+class LauncherState(
+    val services: LauncherServices,
+    val scope: CoroutineScope,
+    private val clock: () -> Long = SystemClock::uptimeMillis,
+) : KeyTarget {
     var apps by mutableStateOf<Map<String, AppInfo>>(emptyMap())
         private set
     var layout by mutableStateOf(HomeLayout())
@@ -168,6 +172,10 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
     private var returning = false
     private var serial = 0
     private var lastHomePress = 0L
+    private var lastBack: Long? = null
+
+    /** Set while Settings waits for the user to press the button they want to use. Gets its key code. */
+    var buttonLearner by mutableStateOf<((Int) -> Unit)?>(null)
 
     /** Uptime of the last remote press; the screensaver timer counts from here. */
     var lastInput by mutableStateOf(SystemClock.uptimeMillis())
@@ -323,7 +331,19 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
         val move = isMove(key, phase)
         if (move) hint.moving(key)
 
+        if (key != TvKey.Back) lastBack = null
+
         val top = topOverlay
+        if (key == TvKey.Switcher) {
+            // Not over the screens that must be answered or woken first.
+            if (phase == KeyPhase.Click && top?.overlay != Overlay.Onboarding && top?.overlay != Overlay.Screensaver) toggleSwitcher()
+            else if (top?.overlay == Overlay.Screensaver) top.state.onKey(key, phase)
+            return true
+        }
+        if (key == TvKey.Back && phase == KeyPhase.Click && isSecondBack(atHome = top == null && home.atRest)) {
+            open(Overlay.Switcher)
+            return true
+        }
         val target = top?.state ?: home
         if (target.onKey(key, phase)) {
             if (move) services.system.playSound(UiSound.Move)
@@ -344,6 +364,18 @@ class LauncherState(val services: LauncherServices, val scope: CoroutineScope) :
                 else if (top == null) open(Overlay.Switcher)
         }
         return true
+    }
+
+    private fun toggleSwitcher() {
+        if (topOverlay?.overlay == Overlay.Switcher) closeAll() else { closeAll(); open(Overlay.Switcher) }
+    }
+
+    /** Both presses have to be on Home itself: two quick ones to get out of a menu should end there. */
+    private fun isSecondBack(atHome: Boolean): Boolean {
+        val now = clock()
+        val second = atHome && settings.doubleBackSwitcher && lastBack?.let { now - it < DOUBLE_PRESS_MS } == true
+        lastBack = if (atHome && !second) now else null
+        return second
     }
 
     companion object {

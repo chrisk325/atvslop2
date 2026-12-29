@@ -109,6 +109,8 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     private var status by mutableStateOf(SystemStatus())
     private var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
     private var freed by mutableStateOf<Int?>(null)
+    private val listening get() = launcher.buttonLearner != null
+    private var calledOff = false
 
     /** The glass being drawn right now; the screen fills it in. */
     var glassInUse by mutableStateOf(GlassTier.Frosted)
@@ -136,6 +138,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown",
                 version = BuildConfig.VERSION_NAME,
             ),
+            listening = listening,
         )
     }
 
@@ -186,6 +189,15 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
 
     override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
         if (phase == KeyPhase.Release) pressed = false
+        if (listening && phase == KeyPhase.Press) {
+            // Only the buttons nobody can spare arrive here; any of them calls it off, and does nothing else.
+            launcher.buttonLearner = null
+            calledOff = true
+        }
+        if (calledOff) {
+            if (phase == KeyPhase.Release) calledOff = false
+            return true
+        }
         if (inDock) {
             val used = dock.onKey(key, phase)
             if (used || key != TvKey.Back) return used
@@ -226,7 +238,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
         when (action) {
             is SettingsAction.Open -> push(action.page)
             is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background,
-            is SettingsAction.ScreensaverAfter, is SettingsAction.ToggleTitles ->
+            is SettingsAction.ScreensaverAfter, is SettingsAction.ToggleTitles, SettingsAction.ForgetButton ->
                 if (before.after(action) != before) launcher.services.settings.update { it.after(action) }
             is SettingsAction.ToggleDock, is SettingsAction.ToggleHidden ->
                 if (layoutBefore.after(action, launcher.dockCapacity) !== layoutBefore) {
@@ -246,6 +258,11 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 pop()
             }
             SettingsAction.GoBack -> pop()
+            SettingsAction.LearnButton -> launcher.buttonLearner = { code ->
+                launcher.buttonLearner = null
+                launcher.services.settings.update { it.copy(switcherButton = code) }
+                system.playSound(UiSound.Select)
+            }
             SettingsAction.AllowTitles -> system.requestTvListingsPermission()
             SettingsAction.SetAsDefault -> if (status.isDefault) system.openSystemSettings() else system.requestDefaultLauncher()
             SettingsAction.HomeTakeover ->

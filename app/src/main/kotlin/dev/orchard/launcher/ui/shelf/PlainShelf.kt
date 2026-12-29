@@ -11,33 +11,40 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.LauncherState
+import dev.orchard.launcher.data.LogoPainter
 import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
+import dev.orchard.launcher.design.drawTile
 import dev.orchard.launcher.design.glass
+import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.ui.settings.softShadow
 
 /**
- * An app without titles: its name over a scene in its colours, like the still image tvOS shows for apps that publish
+ * An app without titles: its logo over the wallpaper out of focus, like the still image tvOS shows for apps that publish
  * nothing. If titles may exist but Android has not let us read them yet, an offer to allow that sits below.
  */
 @Composable
@@ -50,15 +57,49 @@ internal fun PlainShelf(launcher: LauncherState, slot: Swap.Slot<ShelfPage>) {
         translationX = -slot.outX * (1f - slot.stay.value) * 40.dp.toPx()
         translationY = launcher.home.immersion.value * OPEN_TRAVEL.dp.toPx()
     }) {
-        TvText(
-            page.app.label, TvType.Title1, align = TextAlign.Center,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (if (prompt) 236 else 330).dp)
-                .width(1400.dp)
-                .arriving(slot, 0f),
+        AppLogo(
+            launcher, page.app,
+            Modifier.align(Alignment.TopCenter).offset(y = (if (prompt) PROMPT_LOGO_TOP else LOGO_TOP).dp).arriving(slot, 0f),
+            fit = if (prompt) PROMPT_LOGO_FIT else 1f,
         )
         if (prompt) AccessPrompt(launcher, slot)
+    }
+}
+
+/** What stands for an app here: its logo cut out of its icon, or the icon itself if it only works as a whole. */
+private class Emblem(val image: ImageBitmap, val isTile: Boolean)
+
+@Composable
+private fun AppLogo(launcher: LauncherState, app: AppInfo, modifier: Modifier, fit: Float) {
+    var emblem by remember { mutableStateOf<Emblem?>(null) }
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(app) {
+        val logo = launcher.services.artwork.logo(app)
+        emblem = Emblem(logo ?: app.art.tile, isTile = logo == null)
+        shown.animateTo(1f, Motion.dissolve())
+    }
+    Box(
+        modifier.size(LogoPainter.WIDTH.dp, LogoPainter.HEIGHT.dp).semantics { contentDescription = app.label }.graphicsLayer {
+            // Settles from a touch larger, as if coming into focus on top of the wallpaper.
+            val scale = 1.05f - 0.05f * shown.value
+            scaleX = scale * fit
+            scaleY = scale * fit
+            alpha = shown.value.coerceIn(0f, 1f)
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            transformOrigin = TransformOrigin(0.5f, 0f)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val now = emblem ?: return@Box
+        if (now.isTile) {
+            Spacer(
+                Modifier.size(TILE_HEIGHT.dp * Tv.IconAspect, TILE_HEIGHT.dp)
+                    .softShadow(TILE_HEIGHT.dp * Tv.IconCorner, alpha = 0.45f, drop = 18.dp)
+                    .drawBehind { drawTile(now.image) }
+            )
+        } else {
+            Spacer(Modifier.size(now.image.width.dp, now.image.height.dp).drawBehind { drawTile(now.image) })
+        }
     }
 }
 
@@ -116,6 +157,12 @@ private val PromptStyle = TvType.Body.copy(fontWeight = FontWeight.SemiBold)
 private const val PROMPT_WIDTH = 620f
 private const val PROMPT_X = (Tv.CanvasWidth - PROMPT_WIDTH) / 2
 private const val PROMPT_Y = 392f
+
+/** Centres the logo between the clock and the Dock. */
+private const val LOGO_TOP = 258f
+private const val TILE_HEIGHT = 240f
+private const val PROMPT_LOGO_TOP = 150f
+private const val PROMPT_LOGO_FIT = 0.75f
 
 /** Down to the middle of the screen once the Dock is gone. */
 private const val OPEN_TRAVEL = (Tv.CanvasHeight - ShelfMetrics.DockTop) / 2

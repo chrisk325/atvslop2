@@ -3,6 +3,7 @@ package dev.orchard.launcher.ui.settings
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import dev.orchard.launcher.design.GlassTier
+import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
@@ -20,7 +21,7 @@ enum class PageId {
     ContinueWatching,
     Appearance, Wallpaper,
     DefaultLauncher,
-    Remote,
+    Remote, SwitcherButton,
     ScreenSaver,
     Performance, GlassQuality,
     About,
@@ -102,6 +103,8 @@ sealed interface SettingsAction {
     data object ArrangeApps : SettingsAction
     data object ResetLayout : SettingsAction
     data object GoBack : SettingsAction
+    data object LearnButton : SettingsAction
+    data object ForgetButton : SettingsAction
     data object AllowTitles : SettingsAction
     data object SetAsDefault : SettingsAction
     data object HomeTakeover : SettingsAction
@@ -122,6 +125,7 @@ enum class Flag(val get: (LauncherSettings) -> Boolean, val set: LauncherSetting
     ReduceMotion({ it.reduceMotion }, { copy(reduceMotion = it) }),
     NavigationSounds({ it.navigationSounds }, { copy(navigationSounds = it) }),
     HomeButton({ it.homeButtonOverride }, { copy(homeButtonOverride = it) }),
+    DoubleBack({ it.doubleBackSwitcher }, { copy(doubleBackSwitcher = it) }),
 }
 
 /** The settings after [action], or the same instance if it is not about them. */
@@ -131,6 +135,7 @@ fun LauncherSettings.after(action: SettingsAction): LauncherSettings = when (act
     is SettingsAction.Glass -> copy(glass = action.quality)
     is SettingsAction.Background -> copy(wallpaper = action.wallpaper)
     is SettingsAction.ScreensaverAfter -> copy(screensaverMinutes = action.minutes)
+    SettingsAction.ForgetButton -> copy(switcherButton = SpareButtons.NONE)
     is SettingsAction.ToggleTitles ->
         copy(mutedShelves = if (action.packageName in mutedShelves) mutedShelves - action.packageName else mutedShelves + action.packageName)
     else -> this
@@ -174,6 +179,8 @@ data class SettingsFacts(
     /** What the last "Free Up Memory" brought, or null before the first. */
     val freedMb: Int?,
     val device: DeviceFacts,
+    /** Waiting for the user to press the button that should open the App Switcher. */
+    val listening: Boolean = false,
 )
 
 @Immutable

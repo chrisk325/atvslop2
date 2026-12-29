@@ -1,9 +1,13 @@
 package dev.orchard.launcher.data
 
+import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.media.tv.TvContract
@@ -229,6 +233,82 @@ class TvShelfSourceTest {
         assertNull(row.items[1].progress)
     }
 
+    private fun plays(packageName: String, host: String? = "www.youtube.com") {
+        val component = ComponentName(packageName, "$packageName.Main")
+        val packages = shadowOf(context.packageManager)
+        packages.addOrUpdateActivity(ActivityInfo().apply {
+            this.packageName = packageName
+            name = component.className
+            exported = true
+            applicationInfo = ApplicationInfo().also { it.packageName = packageName }
+        })
+        packages.addIntentFilterForActivity(component, IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addDataScheme("https")
+            host?.let { addDataAuthority(it, null) }
+        })
+    }
+
+    private fun video(channel: Long, title: String, link: String?, art: String = "https://i.ytimg.com/vi/aaaaaaaaaaa/hq720.jpg") = put(
+        "preview_program", "package_name" to SMARTTUBE, "channel_id" to channel, "type" to PreviewPrograms.TYPE_MOVIE, "title" to title,
+        "intent_uri" to link, "poster_art_uri" to art, "poster_art_aspect_ratio" to PreviewPrograms.ASPECT_RATIO_16_9,
+    )
+
+    @Test fun `TizenTube, which publishes nothing, shows SmartTube's rows and plays them itself`() {
+        plays(TIZENTUBE); plays(SMARTTUBE); plays("com.android.chrome", host = null)
+        youtube("Recommended", 1, "Alps" to 5L)
+        val channel = put("channel", "package_name" to SMARTTUBE, "type" to Channels.TYPE_PREVIEW, "display_name" to "Subscriptions")
+        video(channel, "Peaks", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        video(channel, "By picture", null, "https://i.ytimg.com/vi/a-b_c123XYZ/hq720.jpg")
+        video(channel, "A playlist", "https://www.youtube.com/playlist?list=PL123", "https://example.com/cover.jpg")
+        val source = start()
+        eventually("shelves") { source.shelves.value.keys == setOf(YOUTUBE, SMARTTUBE, TIZENTUBE) }
+
+        val row = source.rows(TIZENTUBE).single()
+        assertEquals("Subscriptions", row.title)
+        assertEquals(setOf("Peaks", "By picture"), row.items.map { it.title }.toSet())
+        assertTrue(row.items.all { it.packageName == TIZENTUBE })
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", row.items.first { it.title == "Peaks" }.intentUri)
+        assertEquals("https://www.youtube.com/watch?v=a-b_c123XYZ", row.items.first { it.title == "By picture" }.intentUri)
+        assertTrue("SmartTube's own row is untouched", source.rows(SMARTTUBE).single().items.all { it.packageName == SMARTTUBE })
+
+        val woken = shadowOf(context).broadcastIntents.single { it.component?.packageName == SMARTTUBE }
+        assertEquals("com.liskovsoft.leanbackassistant.channels.UpdateChannelsReceiver", woken.component?.className)
+
+        settings.update { it.copy(mutedShelves = setOf(SMARTTUBE)) }
+        eventually("muted apps still lend") { source.shelves.value.keys == setOf(YOUTUBE, TIZENTUBE) }
+        settings.update { it.copy(mutedShelves = setOf(TIZENTUBE)) }
+        eventually("muted itself") { TIZENTUBE !in source.shelves.value }
+    }
+
+    @Test fun `a half-watched video can be removed from TizenTube's Continue Watching`() {
+        plays(TIZENTUBE)
+        for ((title, id) in listOf("Alps" to "aaaaaaaaaaa", "Ramen" to "bbbbbbbbbbb")) put(
+            "watch_next_program", "package_name" to YOUTUBE, "type" to WatchNextPrograms.TYPE_CLIP, "watch_next_type" to WatchNextPrograms.WATCH_NEXT_TYPE_CONTINUE,
+            "title" to title, "intent_uri" to "https://www.youtube.com/watch?v=$id", "last_playback_position_millis" to 60_000, "duration_millis" to 600_000,
+            "last_engagement_time_utc_millis" to 5_000,
+        )
+        val source = start()
+        eventually("shelves") { TIZENTUBE in source.shelves.value }
+        assertEquals(ShelfRowKind.ContinueWatching, source.rows(TIZENTUBE).single().kind)
+        source.dismiss(source.rows(TIZENTUBE).single().items.first { it.title == "Alps" })
+        eventually("removed") { source.rows(TIZENTUBE).single().items.map { it.title } == listOf("Ramen") }
+    }
+
+    @Test fun `video ids are found in every kind of link and picture`() {
+        fun of(link: String?, art: String? = null) = YouTubeRows.videoOf(ShelfItem("1", YOUTUBE, "t", artUri = art, intentUri = link))
+        val id = "dQw4w9WgXcQ"
+        for (link in listOf(
+            "https://www.youtube.com/watch?v=$id", "https://www.youtube.com/watch?list=PL1&v=$id&t=5", "https://youtu.be/$id?t=1", "vnd.youtube:$id",
+            "https://www.youtube.com/shorts/$id", "intent://www.youtube.com/watch?v=$id#Intent;scheme=https;package=$YOUTUBE;end",
+            "https://www.youtube.com/tv?launch=launcher#url=watch%3Fv%3D$id%26t%3D1",
+        )) assertEquals(link, id, of(link))
+        assertEquals(id, of("intent:#Intent;end", "https://i.ytimg.com/vi_webp/$id/maxresdefault.webp"))
+        assertNull(of("https://www.youtube.com/channel/UCabcdefghijklmnop", "https://yt3.ggpht.com/abcdefghijk"))
+        assertNull(of("https://www.youtube.com/watch?v=tooshort"))
+    }
+
     @Test fun `every kind of Watch Next row and aspect ratio is understood`() {
         fun row(name: String, type: Int, engaged: Long, vararg more: Pair<String, Any?>) =
             put("watch_next_program", "package_name" to PRIME, "title" to name, "watch_next_type" to type, "last_engagement_time_utc_millis" to engaged, "content_id" to name, *more)
@@ -356,6 +436,8 @@ class TvShelfSourceTest {
     private companion object {
         const val NUVIO = "com.nuvio.tv"
         const val YOUTUBE = "com.google.android.youtube.tv"
+        const val TIZENTUBE = "io.gh.reisxd.tizentube.cobalt"
+        const val SMARTTUBE = "org.smarttube.stable"
         const val PRIME = "com.amazon.amazonvideo.livingroom"
     }
 }

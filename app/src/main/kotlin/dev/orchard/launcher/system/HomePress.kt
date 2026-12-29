@@ -80,6 +80,9 @@ object HomeRequests {
     /** Set by the launcher's window while it is resumed. Main thread only. */
     var receiver: ((HomeRequest) -> Unit)? = null
 
+    /** Offers the launcher in front a button it may be waiting to learn; true if it was. Main thread only. */
+    var learner: ((keyCode: Int) -> Boolean)? = null
+
     fun deliver(context: Context, request: HomeRequest) {
         receiver?.invoke(request) ?: context.startActivity(HomeRequest.intent(context, request))
     }

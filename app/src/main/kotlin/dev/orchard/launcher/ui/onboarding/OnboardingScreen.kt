@@ -257,7 +257,7 @@ private class Shortcut(val title: String, val how: String, val button: RemoteBut
 private val shortcuts = listOf(
     Shortcut("App Menu", "Hold Select on an app", RemoteButton.Select, Gesture.Hold),
     Shortcut("Control Center", "Hold Back", RemoteButton.Back, Gesture.Hold),
-    Shortcut("App Switcher", "Press Play/Pause", RemoteButton.PlayPause, Gesture.Press),
+    Shortcut("App Switcher", "Press Back twice", RemoteButton.Back, Gesture.DoublePress),
     Shortcut("Back to Top", "Press Home", RemoteButton.Home, Gesture.Press),
 )
 

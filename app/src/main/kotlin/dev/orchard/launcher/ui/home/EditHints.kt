@@ -34,13 +34,13 @@ import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.glass
 import kotlinx.coroutines.delay
 
-private enum class Button { Select, PlayPause, Back }
+private enum class Button { Select, Back }
 
 private class Hint(val button: Button, val text: String)
 
 private enum class HintSet(vararg val hints: Hint) {
     Idle(Hint(Button.Select, "Move"), Hint(Button.Select, "Hold for More"), Hint(Button.Back, "Done")),
-    Carrying(Hint(Button.Select, "Drop"), Hint(Button.PlayPause, "Make a Folder"), Hint(Button.Back, "Done")),
+    Carrying(Hint(Button.Select, "Drop"), Hint(Button.Select, "Hold for a Folder"), Hint(Button.Back, "Done")),
     CarryingFolder(Hint(Button.Select, "Drop"), Hint(Button.Back, "Done")),
     Forming(Hint(Button.Select, "Create Folder"), Hint(Button.Back, "Cancel")),
     Joining(Hint(Button.Select, "Add to Folder"), Hint(Button.Back, "Cancel")),
@@ -111,14 +111,6 @@ private fun DrawScope.drawButton(button: Button) {
             Path().apply { moveTo(19.4f * u, 10.6f * u); lineTo(13f * u, 17f * u); lineTo(19.4f * u, 23.4f * u) },
             Color.White, style = line,
         )
-        Button.PlayPause -> {
-            drawPath(
-                Path().apply { moveTo(9.6f * u, 12.2f * u); lineTo(17f * u, 17f * u); lineTo(9.6f * u, 21.8f * u); close() },
-                Color.White,
-            )
-            drawLine(Color.White, Offset(20.2f * u, 12.6f * u), Offset(20.2f * u, 21.4f * u), line.width, StrokeCap.Round)
-            drawLine(Color.White, Offset(24.6f * u, 12.6f * u), Offset(24.6f * u, 21.4f * u), line.width, StrokeCap.Round)
-        }
     }
 }
 

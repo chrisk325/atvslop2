@@ -2,15 +2,19 @@ package dev.orchard.launcher.data
 
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.util.DisplayMetrics
 import android.util.Log
 import android.util.LruCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.net.toUri
 import coil3.ImageLoader
@@ -24,7 +28,6 @@ import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.size.Scale
 import coil3.toBitmap
-import dev.orchard.launcher.R
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.toGpu
@@ -66,6 +69,11 @@ class CoilArtworkLoader(
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val scenes = LruCache<String, SceneArt>(SCENES)
+    private val logos = LruCache<String, Logo>(LOGOS)
+
+    /** The chosen wallpaper out of focus, and its id. Next to nothing in size, and behind every app without titles. */
+    @Volatile
+    private var soft: Pair<String, SceneArt>? = null
 
     /** Work under way, shared by everyone who asks for the same thing. */
     private class Flight(val result: Deferred<Any?>) {
@@ -95,6 +103,7 @@ class CoilArtworkLoader(
     private fun trim(bytes: Int, sceneCount: Int) {
         thumbnails.trimToSize(bytes)
         scenes.trimToSize(sceneCount)
+        logos.trimToSize(sceneCount)
     }
 
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbnails[thumbnailKey(uri, width, height)]
@@ -127,14 +136,42 @@ class CoilArtworkLoader(
     }
 
     override suspend fun wallpaper(id: String): SceneArt {
-        val picture = pictures.firstOrNull { it.wallpaper.id == id } ?: pictures.first()
+        val picture = Picture.all.firstOrNull { it.wallpaper.id == id } ?: Picture.all.first()
         val key = "wallpaper:${picture.wallpaper.id}"
         return scenes[key] ?: shared<SceneArt>("scene:$key") {
             scenes[key] ?: BitmapFactory.decodeResource(context.resources, picture.resource, BitmapFactory.Options().apply { inScaled = false })?.let { remember(key, it) }
         } ?: plain
     }
 
-    override val wallpapers: List<Wallpaper> = pictures.map { it.wallpaper }
+    override val wallpapers: List<Wallpaper> = Picture.all.map { it.wallpaper }
+
+    override suspend fun softWallpaper(id: String): SceneArt {
+        soft?.let { (of, scene) -> if (of == id) return scene }
+        val sharp = wallpaper(id)
+        val scene = shared<SceneArt>("soft:$id") {
+            val blurred = Blur.backdrop(sharp.sharp.asAndroidBitmap())
+            SceneArt("soft:${sharp.key}", blurred.toGpu(), sharp.blurred, sharp.accent)
+        } ?: return sharp
+        soft = id to scene
+        return scene
+    }
+
+    override suspend fun logo(app: AppInfo): ImageBitmap? {
+        // An app update can bring a new logo, and always a new tile.
+        logos[app.id]?.let { if (it.tile === app.art.tile) return it.image }
+        val image = shared("logo:${app.id}") { artOf(app)?.let(LogoPainter::lift)?.toGpu() }
+        logos.put(app.id, Logo(app.art.tile, image))
+        return image
+    }
+
+    private fun artOf(app: AppInfo): Drawable? {
+        val packages = context.packageManager
+        val activity = runCatching { packages.getActivityInfo(ComponentName.unflattenFromString(app.id) ?: return null, 0) }.getOrNull() ?: return null
+        val resources = runCatching { packages.getResourcesForApplication(activity.applicationInfo) }.getOrNull() ?: return null
+        val banner = if (activity.banner != 0) activity.banner else activity.applicationInfo.banner
+        return listOf(banner, activity.iconResource).filter { it != 0 }
+            .firstNotNullOfOrNull { runCatching { resources.getDrawableForDensity(it, DisplayMetrics.DENSITY_XXXHIGH, null) }.getOrNull() }
+    }
 
     /** Takes ownership of [sharp]. */
     private fun remember(key: String, sharp: Bitmap): SceneArt {
@@ -223,9 +260,8 @@ class CoilArtworkLoader(
         .callTimeout(25, TimeUnit.SECONDS)
         .build()
 
-    private class Picture(id: String, name: String, val resource: Int) {
-        val wallpaper = Wallpaper(id, name)
-    }
+    /** [image] is null for an app whose icon only works as a whole; that is worth remembering too. */
+    private class Logo(val tile: ImageBitmap, val image: ImageBitmap?)
 
     internal companion object {
         private const val THUMBNAIL_BYTES = 24 * 1024 * 1024
@@ -235,14 +271,7 @@ class CoilArtworkLoader(
         private const val SCENE_HEIGHT = 720
         private const val RETRY_MS = 20_000L
 
-        private val pictures = listOf(
-            Picture("dusk", "Dusk", R.drawable.wallpaper_dusk),
-            Picture("ocean", "Ocean", R.drawable.wallpaper_ocean),
-            Picture("aurora", "Aurora", R.drawable.wallpaper_aurora),
-            Picture("dunes", "Dunes", R.drawable.wallpaper_dunes),
-            Picture("bloom", "Bloom", R.drawable.wallpaper_bloom),
-            Picture("graphite", "Graphite", R.drawable.wallpaper_graphite),
-        )
+        private const val LOGOS = 8
 
         private fun thumbnailKey(uri: String, width: Int, height: Int) = "$width/$height/$uri"
 

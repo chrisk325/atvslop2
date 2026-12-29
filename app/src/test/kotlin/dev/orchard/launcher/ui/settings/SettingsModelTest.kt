@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.settings
 
+import android.view.KeyEvent
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.Overlay
@@ -7,6 +8,7 @@ import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
@@ -27,6 +29,10 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class SettingsModelTest {
+    private companion object {
+        const val TIZENTUBE = "io.gh.reisxd.tizentube.cobalt"
+    }
+
     private val world = FakeWorld()
     private val job = Job()
 
@@ -166,14 +172,62 @@ class SettingsModelTest {
     }
 
     @Test fun `hidden apps leave Home and come back, and Settings itself cannot be hidden`() {
-        choose("home"); choose("hidden")
+        choose("hidden")
         assertTrue(state.top.page.rows.none { it.id == BuiltIn.Settings })
         val plex = FakeWorld.id("com.plexapp.android")
         choose(plex)
         assertTrue(plex in world.layout.layout.value!!.hidden)
+        press(TvKey.Back)
+        assertEquals("1 Hidden", state.top.focusedRow?.value)
+        press(TvKey.Select)
         choose(plex)
         assertTrue(world.layout.layout.value!!.hidden.isEmpty())
     }
+
+    @Test fun `TizenTube is told where its suggestions come from until it has some`() {
+        val tizenTube = AppInfo("$TIZENTUBE/.Main", TIZENTUBE, "TizenTube", FakeWorld.catalogue.first().art, removable = true)
+        fun page(facts: SettingsFacts) = SettingsPages.build(PageId.ContinueWatching, facts).rows
+        val facts = facts().copy(apps = FakeWorld.catalogue + tizenTube)
+        assertEquals("Needs SmartTube or YouTube", page(facts).last().value)
+        assertEquals("On", page(facts.copy(publishers = setOf(TIZENTUBE))).first { it.title == "TizenTube" }.value)
+        assertTrue(page(facts()).none { "TizenTube" in it.title })
+    }
+
+    // region Buttons
+
+    private fun click(key: TvKey) { launcher.onKey(key, KeyPhase.Press); launcher.onKey(key, KeyPhase.Click); launcher.onKey(key, KeyPhase.Release) }
+
+    @Test fun `any spare button can be taught to open the App Switcher`() {
+        choose("remote"); choose("switcher")
+        assertEquals("On", state.top.page.rows.first().value)
+        choose("learn")
+        assertEquals("Press a Button…", state.top.focusedRow?.value)
+        press(TvKey.Back)
+        assertNull("Back calls it off", launcher.buttonLearner)
+        assertEquals("and does nothing else", PageId.SwitcherButton, state.top.id)
+
+        choose("learn")
+        launcher.buttonLearner!!(KeyEvent.KEYCODE_PROG_RED)
+        assertNull(launcher.buttonLearner)
+        assertEquals(KeyEvent.KEYCODE_PROG_RED, settings.switcherButton)
+        assertEquals("Red", state.top.focusedRow?.value)
+
+        click(TvKey.Switcher)
+        assertEquals("from anywhere", Overlay.Switcher, launcher.topOverlay?.overlay)
+        click(TvKey.Switcher)
+        assertNull("and closes it again", launcher.topOverlay)
+    }
+
+    @Test fun `a taught button can be given back`() {
+        world.settings.update { it.copy(switcherButton = KeyEvent.KEYCODE_PROG_RED) }
+        choose("remote")
+        assertEquals("Red", state.top.page.rows.first { it.id == "switcher" }.value)
+        choose("switcher"); choose("forget")
+        assertEquals(0, settings.switcherButton)
+        assertTrue(state.top.page.rows.none { it.id == "forget" })
+    }
+
+    // endregion
 
     @Test fun `resetting asks first, with Cancel focused`() {
         val moved = world.layout.layout.value!!.moveInDock(dock.first(), 1)

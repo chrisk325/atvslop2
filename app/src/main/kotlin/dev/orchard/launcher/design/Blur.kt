@@ -2,10 +2,12 @@ package dev.orchard.launcher.design
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
+import kotlin.math.pow
 
 /**
  * All blur in the launcher is baked once, on a background thread, into a [WIDTH] x [HEIGHT] image and then stretched
@@ -44,6 +46,23 @@ object Blur {
         out.setPixels(a, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
         return out
     }
+
+    /**
+     * A wallpaper out of focus for an app's logo to stand on: soft enough to rest behind it, clear enough to tell which
+     * wallpaper it is, and never so bright that a white logo is lost.
+     */
+    fun backdrop(wallpaper: Bitmap): Bitmap {
+        val out = bake(wallpaper, radius = 3, saturation = 1.15f)
+        val behind = IntArray(WIDTH / 2 * (HEIGHT / 3))
+        out.getPixels(behind, 0, WIDTH / 2, WIDTH / 4, HEIGHT / 6, WIDTH / 2, HEIGHT / 3)
+        val light = behind.sumOf { Color.luminance(it).toDouble() } / behind.size
+        // Black over a picture dims it in gamma space; luminance is linear.
+        if (light > BRIGHTEST) Canvas(out).drawColor(Color.argb(((1 - (BRIGHTEST / light).pow(1 / 2.2)) * 255).toInt(), 0, 0, 0))
+        return out
+    }
+
+    /** Against this a white logo has a contrast of 4.5 : 1. */
+    private const val BRIGHTEST = 0.18
 
     /** Turns a black silhouette into a soft shadow in place; only alpha is blurred. */
     fun soften(bitmap: Bitmap, radius: Int) {

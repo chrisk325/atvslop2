@@ -45,6 +45,7 @@ class ShelfStateTest {
         override suspend fun scene(uri: String): SceneArt? = real.scene(uri).also { loaded += uri }
         override suspend fun appScene(app: AppInfo): SceneArt = real.appScene(app).also { loaded += app.label }
         override suspend fun wallpaper(id: String): SceneArt = real.wallpaper(id).also { loaded += "wallpaper:$id" }
+        override suspend fun softWallpaper(id: String): SceneArt = real.softWallpaper(id).also { loaded += "soft:$id" }
     }
 
     @Before fun setUp() {
@@ -222,7 +223,7 @@ class ShelfStateTest {
     @Test fun appsWithoutTitlesCannotBeEntered() = test {
         show("com.netflix.ninja")
         assertFalse(shelf.canEnter)
-        assertEquals(FakeWorld.id("com.netflix.ninja"), stageUri)
+        assertEquals("its logo stands on the blurred wallpaper", "soft:dusk", stageUri)
         show(FakeWorld.YOUTUBE)
         assertTrue(shelf.canEnter)
     }
@@ -256,10 +257,10 @@ class ShelfStateTest {
         for (pkg in listOf(FakeWorld.YOUTUBE, "com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.spotify.tv.android")) show(pkg, wait = 85)
         assertEquals("only the page being left is still composed", 0, shelf.pages.slots.count { it.value.app.packageName != FakeWorld.NUVIO })
         advanceTimeBy(700)
-        assertEquals(listOf("Spotify"), loaded)
+        assertEquals(listOf("soft:dusk"), loaded)
         assertEquals(listOf("Spotify"), shelf.pages.slots.map { it.value.app.label })
         advanceTimeBy(1_000)
-        assertEquals("once at rest, what one step back would show", listOf("Spotify", "art:pv-coast"), loaded)
+        assertEquals("once at rest, what one step back would show", listOf("soft:dusk", "art:pv-coast"), loaded)
     }
 
     @Test fun enteringRightAfterAMoveDoesNotWaitForThePage() = test {
@@ -274,5 +275,7 @@ class ShelfStateTest {
         world.settings.update { it.copy(dynamicBackground = false) }
         show(FakeWorld.NUVIO)
         assertEquals("wp:dusk", stageUri)
+        show("com.netflix.ninja")
+        assertEquals("but a logo is only readable over the blurred one", "soft:dusk", stageUri)
     }
 }

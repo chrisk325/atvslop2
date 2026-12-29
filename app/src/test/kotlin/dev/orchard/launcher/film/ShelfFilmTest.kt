@@ -86,6 +86,16 @@ class ShelfFilmTest {
         assertFalse(film.launcher.shelf.canEnter)
     }
 
+    /** Logos over photographs, dark and bright, and an app whose icon only works as a whole. */
+    @Test fun logosOnWallpapers() {
+        val film = film()
+        for ((id, app) in listOf("valley" to "com.netflix.ninja", "meadow" to "com.spotify.tv.android", "footprints" to "com.netflix.ninja", "earth" to "com.spotify.tv.android", "northern" to "com.netflix.ninja")) {
+            film.world.settings.update { it.copy(wallpaper = id) }
+            film.highlight(app, settle = 1800)
+            film.still("logo-$id")
+        }
+    }
+
     @Test fun fillingTheScreen() {
         val film = film()
         film.highlight(FakeWorld.NUVIO)

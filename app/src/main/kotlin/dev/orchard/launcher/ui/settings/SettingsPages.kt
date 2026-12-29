@@ -3,7 +3,9 @@ package dev.orchard.launcher.ui.settings
 import dev.orchard.launcher.BuildConfig
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.GlassTier
+import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.model.GlassQuality
+import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.ui.settings.SettingsAction.Open
 import dev.orchard.launcher.ui.settings.SettingsAction.Toggle
 import java.util.Locale
@@ -27,7 +29,8 @@ object SettingsPages {
         PageId.Appearance -> appearance(facts)
         PageId.Wallpaper -> wallpaper(facts)
         PageId.DefaultLauncher -> defaultLauncher(facts)
-        PageId.Remote -> remote()
+        PageId.Remote -> remote(facts)
+        PageId.SwitcherButton -> switcherButton(facts)
         PageId.ScreenSaver -> screenSaver(facts)
         PageId.Performance -> performance(facts)
         PageId.GlassQuality -> glassQuality(facts)
@@ -45,8 +48,13 @@ object SettingsPages {
             SettingsSection(listOf(
                 SettingsRow(
                     "home", "Home Screen", Art.Plate(Glyph.Dock, PlateColor.Blue),
-                    "Choose the apps in the top row, change their order and size, and hide the ones you don't use.",
+                    "Choose the apps in the top row, and change their order and size.",
                     action = Open(PageId.HomeScreen),
+                ),
+                SettingsRow(
+                    "hidden", "Hide Apps", Art.Plate(Glyph.Hidden, PlateColor.Graphite),
+                    "Keep apps you rarely use off the Home Screen. They stay installed, and you can bring them back here.",
+                    value = if (facts.layout.hidden.isEmpty()) "None Hidden" else "${facts.layout.hidden.size} Hidden", action = Open(PageId.HiddenApps),
                 ),
                 SettingsRow(
                     "watching", "Continue Watching", Art.Plate(Glyph.PlayCard, PlateColor.Orange),
@@ -97,7 +105,6 @@ object SettingsPages {
     )
 
     private fun homeScreen(facts: SettingsFacts): SettingsPage {
-        val hidden = facts.layout.hidden.size
         return SettingsPage(
             title = "Home Screen",
             sections = listOf(
@@ -116,11 +123,6 @@ object SettingsPages {
                         "size", "Icon Size", Art.Home(facts.settings.columns),
                         "Fit five large icons or six standard ones in each row.",
                         value = if (facts.settings.columns >= 6) "Standard" else "Large", action = Open(PageId.IconSize),
-                    ),
-                    SettingsRow(
-                        "hidden", "Hidden Apps", Art.Plate(Glyph.Hidden, PlateColor.Graphite),
-                        "Keep apps you rarely use off the Home Screen. They stay installed.",
-                        value = if (hidden == 0) "None" else "$hidden", action = Open(PageId.HiddenApps),
                     ),
                 )),
                 SettingsSection(listOf(
@@ -166,7 +168,7 @@ object SettingsPages {
     }
 
     private fun hiddenApps(facts: SettingsFacts) = SettingsPage(
-        title = "Hidden Apps",
+        title = "Hide Apps",
         sections = listOf(SettingsSection(
             // Hiding Settings could leave no way back to this very list.
             facts.apps.filter { it.id != BuiltIn.Settings }.map { app ->
@@ -230,6 +232,17 @@ object SettingsPages {
             },
             header = "Apps That Share Titles",
         )
+        val waiting = facts.apps.filter { "tizentube" in it.packageName.lowercase() && it.packageName !in facts.publishers && it.packageName !in facts.settings.mutedShelves }
+        if (facts.titlesAllowed && waiting.isNotEmpty()) sections += SettingsSection(
+            waiting.map { app ->
+                SettingsRow(
+                    "needs:${app.packageName}", app.label, Art.App(app.id),
+                    "${app.label} doesn't share its suggestions with this TV. Keep SmartTube or the YouTube app installed and signed in to your account: " +
+                        "their videos then appear here and open in ${app.label}.",
+                    value = "Needs SmartTube or YouTube",
+                )
+            },
+        )
         if (!facts.titlesAllowed) sections += SettingsSection(
             listOf(SettingsRow(
                 "adb", "Allow from a Computer", Art.Command(GRANT_TITLES),
@@ -286,11 +299,16 @@ object SettingsPages {
 
     private fun wallpaper(facts: SettingsFacts) = SettingsPage(
         title = "Wallpaper",
-        sections = listOf(SettingsSection(facts.wallpapers.map {
-            SettingsRow(
-                it.id, it.name, Art.Picture(it.id), "", checked = it.id == facts.settings.wallpaper, action = SettingsAction.Background(it.id),
+        sections = facts.wallpapers.groupBy { it.group }.toSortedMap().map { (group, pictures) ->
+            SettingsSection(
+                pictures.map {
+                    SettingsRow(
+                        it.id, it.name, Art.Picture(it.id), it.credit, checked = it.id == facts.settings.wallpaper, action = SettingsAction.Background(it.id),
+                    )
+                },
+                header = group.title,
             )
-        })),
+        },
         start = facts.settings.wallpaper,
     )
 
@@ -335,7 +353,7 @@ object SettingsPages {
         return SettingsPage("Default Launcher", sections)
     }
 
-    private fun remote(): SettingsPage {
+    private fun remote(facts: SettingsFacts): SettingsPage {
         fun tip(title: String, how: String, button: RemoteButton, gesture: Gesture, detail: String) =
             SettingsRow(title, title, Art.Remote(button, gesture), detail, value = how)
         return SettingsPage(
@@ -347,11 +365,56 @@ object SettingsPages {
                     tip("Back to Top", "Home", RemoteButton.Home, Gesture.Press, "From anywhere on the Home Screen, Home brings you back to the first app."),
                 )),
                 SettingsSection(listOf(
+                    SettingsRow(
+                        "switcher", "App Switcher Button", Art.Plate(Glyph.Remote, PlateColor.Indigo),
+                        "Choose which button opens the apps you used last.",
+                        value = switcherButtons(facts.settings), action = Open(PageId.SwitcherButton),
+                    ),
                     tip("App Switcher", "Home Twice", RemoteButton.Home, Gesture.DoublePress, "Press Home twice to see the apps you used last, and press Up to close one."),
-                    tip("App Switcher", "Play/Pause", RemoteButton.PlayPause, Gesture.Press, "On the Home Screen, Play/Pause opens the App Switcher when nothing is playing.").copy(id = "switcher-play"),
                     tip("Control Center", "Hold Back", RemoteButton.Back, Gesture.Hold, "Hold Back on the Home Screen for sleep, Wi-Fi, sound and more."),
                     tip("Control Center", "Menu", RemoteButton.Menu, Gesture.Press, "If your remote has a Menu button, one press opens Control Center.").copy(id = "center-menu"),
                 )),
+            ),
+        )
+    }
+
+    private fun switcherButtons(settings: LauncherSettings): String {
+        val chosen = settings.switcherButton.takeIf { it != SpareButtons.NONE }?.let(SpareButtons::nameOf)
+        return chosen ?: if (settings.doubleBackSwitcher) "Back Twice" else "Home Twice"
+    }
+
+    private fun switcherButton(facts: SettingsFacts): SettingsPage {
+        val button = facts.settings.switcherButton
+        val chosen = button != SpareButtons.NONE
+        val plate = Art.Plate(Glyph.Remote, PlateColor.Indigo)
+        return SettingsPage(
+            title = "App Switcher Button",
+            sections = listOf(
+                SettingsSection(listOf(
+                    toggle(
+                        facts, Flag.DoubleBack, "Press Back Twice", Art.Remote(RemoteButton.Back, Gesture.DoublePress),
+                        "On the Home Screen, press Back twice quickly to see the apps you used last.",
+                    ),
+                )),
+                SettingsSection(
+                    listOfNotNull(
+                        SettingsRow(
+                            "learn", if (chosen) "Use Another Button" else "Choose a Button", plate,
+                            when {
+                                facts.listening -> "Press the button on your remote that should open the App Switcher. Press Back to cancel."
+                                facts.homeServiceOn && facts.settings.homeButtonOverride -> "Use a button you don't need, such as a coloured one. It works in every app."
+                                else -> "Use a button you don't need, such as a coloured one. It works on the Home Screen, and in every app once Home Button Takeover is on."
+                            },
+                            value = if (facts.listening) "Press a Button…" else if (chosen) SpareButtons.nameOf(button) else null,
+                            action = SettingsAction.LearnButton,
+                        ),
+                        SettingsRow(
+                            "forget", "Remove Button", plate, "${SpareButtons.nameOf(button)} goes back to what it did before.",
+                            action = SettingsAction.ForgetButton,
+                        ).takeIf { chosen },
+                    ),
+                    header = "Your Own Button",
+                ),
             ),
         )
     }
@@ -462,6 +525,10 @@ object SettingsPages {
                         ),
                         SettingsRow(
                             "backdrop", "Backdrop", license, "The liquid glass effect, by Kyant0. Apache License 2.0.", value = "Apache 2.0",
+                        ),
+                        SettingsRow(
+                            "photos", "Wallpaper Photos", license,
+                            "Photographers on Unsplash and Pexels, and NASA. Northern Lights and Sea Arch by Brendon Porter and Ryan Gorley, cropped, CC BY-SA 4.0.",
                         ),
                         SettingsRow(
                             "libraries", "AndroidX, Kotlin and Coil", license,

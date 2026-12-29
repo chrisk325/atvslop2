@@ -1,11 +1,14 @@
 package dev.orchard.launcher.data
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import androidx.core.net.toUri
 import dev.orchard.launcher.data.ShelfBuilder.Companion.itemId
 import dev.orchard.launcher.data.ShelfBuilder.Companion.resumeKey
 import dev.orchard.launcher.data.ShelfBuilder.Companion.watchedAt
@@ -53,6 +56,7 @@ class TvShelfSource(
     override val hasAccess: StateFlow<Boolean> = access.asStateFlow()
 
     private var observing = false
+    private var smartTubeAsked = -SMARTTUBE_EVERY_MS
     private var settling: Job? = null
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
@@ -105,11 +109,36 @@ class TvShelfSource(
             return
         }
         try {
-            listings.value = reader.read()
+            val next = reader.read().copy(youtubePlayers = youtubePlayers())
+            listings.value = next
+            refreshSmartTube(next)
         } catch (e: Exception) {
             // The provider died or was updated mid-read. What we have is still the best guess.
             Log.w("Orchard", "Could not read TV listings", e)
         }
+    }
+
+    /** Apps that claim youtube.com links for themselves; a browser opens any link and names no site. */
+    private fun youtubePlayers(): Set<String> {
+        val link = Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=aqz-KE-bpKQ".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
+        return context.packageManager.queryIntentActivities(link, PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_ALL)
+            .filter { found -> found.filter?.authoritiesIterator()?.asSequence()?.any { it.host.endsWith("youtube.com") } == true }
+            .mapTo(HashSet()) { it.activityInfo.packageName }
+    }
+
+    /**
+     * SmartTube renews its rows in the background, but Android all but stops that for an app nobody opens, and someone who
+     * watches in TizenTube never opens it. Its receiver for "the TV has started" renews them at once.
+     */
+    private fun refreshSmartTube(listings: TvListings) {
+        val publishers = listings.channels.mapTo(HashSet()) { it.packageName }
+        val smartTube = publishers.firstOrNull(YouTubeRows::isSmartTube) ?: return
+        if (publishers.containsAll(listings.youtubePlayers)) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - smartTubeAsked < SMARTTUBE_EVERY_MS) return
+        smartTubeAsked = now
+        val wake = Intent("dev.orchard.launcher.REFRESH_ROWS").setClassName(smartTube, SMARTTUBE_RECEIVER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
+        context.sendBroadcast(wake)
     }
 
     private fun checkAccess() = context.checkSelfPermission(READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED
@@ -130,6 +159,8 @@ class TvShelfSource(
         const val READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
 
         private const val SETTLE_MS = 500L
+        private const val SMARTTUBE_RECEIVER = "com.liskovsoft.leanbackassistant.channels.UpdateChannelsReceiver"
+        private const val SMARTTUBE_EVERY_MS = 30 * 60_000L
         private const val MAX_DISMISSED = 300
     }
 }

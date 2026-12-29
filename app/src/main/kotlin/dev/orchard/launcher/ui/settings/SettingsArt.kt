@@ -74,6 +74,7 @@ import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.GridNode
 import dev.orchard.launcher.model.SceneArt
+import kotlinx.coroutines.delay
 
 /** Draws [art] in the middle of the space given. */
 @Composable
@@ -150,7 +151,11 @@ private fun AppView(app: AppInfo) {
 @Composable
 fun rememberWallpaper(launcher: LauncherState, id: String): SceneArt? {
     var scene by remember { mutableStateOf<SceneArt?>(null) }
-    LaunchedEffect(id) { scene = launcher.services.artwork.wallpaper(id) }
+    LaunchedEffect(id) {
+        // Running through the list must not decode every picture passed.
+        delay(90)
+        scene = launcher.services.artwork.wallpaper(id)
+    }
     return scene
 }
 

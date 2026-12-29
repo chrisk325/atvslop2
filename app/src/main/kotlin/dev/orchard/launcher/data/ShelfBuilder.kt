@@ -20,9 +20,11 @@ internal class ShelfBuilder(private val choice: ShelfChoice, private val dismiss
         val watchNext = listings.watchNext.groupBy { it.packageName }
         val channels = listings.channels.groupBy { it.packageName }
         val programs = listings.programs.groupBy { it.channelId }
-        return (watchNext.keys + channels.keys).filter { it !in choice.muted }.associateWith { name ->
+        val published = (watchNext.keys + channels.keys).associateWith { name ->
             ShelfContent(name, rows(watchNext[name].orEmpty(), channels[name].orEmpty(), programs))
         }.filterValues { !it.isEmpty }
+        // Muted only now: an app the user does not want titles from can still lend them to another.
+        return YouTubeRows.lend(published, listings.youtubePlayers).filterKeys { it !in choice.muted }
     }
 
     private fun rows(watchNext: List<ListedTitle>, channels: List<ListedChannel>, programs: Map<Long, List<ListedTitle>>): List<ShelfRow> {

@@ -68,7 +68,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     internal val focusedCard: CardState? by derivedStateOf { if (entered) page?.row?.focused else null }
 
-    /** 0..1: the shade behind the titles; apps without any show their scene clear. */
+    /** 0..1: the shade behind the titles; apps without any need none behind their logo. */
     internal val titlesShade = Animatable(0f)
 
     /** px per canvas point, as laid out. */
@@ -227,8 +227,10 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private sealed interface Scene {
         data class Title(val uri: String) : Scene
-        data class App(val id: String) : Scene
         data class Wallpaper(val id: String) : Scene
+
+        /** The wallpaper out of focus, behind an app's logo. */
+        data class Soft(val id: String) : Scene
     }
 
     private var scene: Scene? = null
@@ -244,9 +246,11 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (app == null && !booted) return
         val uri = page?.row?.focused?.item?.artUri
         val next = when {
-            !settings.dynamicBackground || app == null -> Scene.Wallpaper(settings.wallpaper)
+            app == null -> Scene.Wallpaper(settings.wallpaper)
+            page?.kind != ShelfPage.Kind.Titles -> Scene.Soft(settings.wallpaper)
+            !settings.dynamicBackground -> Scene.Wallpaper(settings.wallpaper)
             uri != null -> Scene.Title(uri)
-            else -> Scene.App(app.id)
+            else -> Scene.Soft(settings.wallpaper)
         }
         if (next == scene) return
         scene = next
@@ -256,23 +260,23 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         sceneJob?.cancel()
         sceneJob = scope.launch {
             if (stage.current != null) delay(if (running) RUN_DEBOUNCE_MS else SCENE_DEBOUNCE_MS)
-            stage.show(load(next, app), drifts = !settings.reduceMotion)
+            stage.show(load(next), drifts = !settings.reduceMotion)
             warmUp()
         }
     }
 
-    private suspend fun load(next: Scene, app: AppInfo?): SceneArt = coroutineScope {
+    private suspend fun load(next: Scene): SceneArt = coroutineScope {
         val artwork = services.artwork
-        if (next is Scene.Title && app != null) {
-            // Over a slow network the app's colours stand in, rather than the artwork of the title before.
+        if (next is Scene.Title) {
+            // Over a slow network the wallpaper stands in, rather than the artwork of the title before.
             val late = launch {
                 delay(if (stage.current == null) FIRST_LATE_MS else LATE_MS)
-                stage.show(artwork.appScene(app), drifts = false)
+                stage.show(artwork.softWallpaper(settings.wallpaper), drifts = false)
             }
             titleScene = artwork.scene(next.uri)
             late.cancel()
         }
-        titleScene ?: if (next is Scene.Wallpaper || app == null) artwork.wallpaper(settings.wallpaper) else artwork.appScene(app)
+        titleScene ?: if (next is Scene.Wallpaper) artwork.wallpaper(next.id) else artwork.softWallpaper(settings.wallpaper)
     }
 
     /** Once everything has come to rest, decodes what one more step to either side would show. The loader bounds it. */
@@ -295,7 +299,11 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         if (here < 0) return
         for (step in intArrayOf(1, -1)) {
             val beside = dock.getOrNull(here + step)?.let { launcher.app(it) } ?: continue
-            val items = shelves[beside.packageName]?.rows?.firstOrNull { it.items.isNotEmpty() }?.items ?: continue
+            val items = shelves[beside.packageName]?.rows?.firstOrNull { it.items.isNotEmpty() }?.items
+            if (items == null) {
+                services.artwork.logo(beside)
+                continue
+            }
             val height = ShelfMetrics.rowHeight(items)
             for (item in items.take(CARDS_IN_VIEW)) {
                 val width = ShelfMetrics.pixels(ShelfMetrics.cardWidth(item, height), density)

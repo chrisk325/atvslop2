@@ -166,6 +166,27 @@ class OverlayStateTest {
 
     // region App Switcher
 
+    @Test fun backTwiceOpensTheAppSwitcher() {
+        film.run(100)
+        press(Back); film.run(600)
+        assertNull("one press does nothing at the top", launcher.topOverlay)
+        press(Back, Back); film.run(500)
+        assertEquals(Overlay.Switcher, launcher.topOverlay?.overlay)
+        press(Back); film.run(900)
+        assertNull("Back closes it, and is no first half of another double press", launcher.topOverlay)
+        press(Back); film.run(500)
+        assertNull(launcher.topOverlay)
+
+        press(Down); film.run(500)
+        assertTrue(launcher.home.depth > 0f)
+        press(Back); film.run(900)
+        assertNull("the first one only goes back to the top", launcher.topOverlay)
+
+        world.settings.update { it.copy(doubleBackSwitcher = false) }
+        press(Back, Back); film.run(500)
+        assertNull("switched off", launcher.topOverlay)
+    }
+
     @Test fun closingApps() {
         open(Overlay.Switcher)
         val switcher = top<SwitcherState>()
@@ -253,6 +274,8 @@ class OverlayStateTest {
         press(Right, Down); assertEquals(Control.Sound, center.focus)
         press(Down, Down); assertEquals(Control.Memory, center.focus)
         film.press(Select)
+        // Freeing memory runs on a background thread, in real time.
+        for (i in 0 until 400) { if ("free" in log) break; Thread.sleep(5); film.run(16) }
         assertTrue("free" in log)
         press(Up); assertEquals("back where it came from", Control.Timer, center.focus)
         press(Select, Down, Select)

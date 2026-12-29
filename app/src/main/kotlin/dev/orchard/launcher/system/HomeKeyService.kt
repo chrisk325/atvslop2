@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.orchard.launcher.OrchardApp
+import dev.orchard.launcher.input.SpareButtons
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -32,6 +33,9 @@ class HomeKeyService : AccessibilityService() {
     private var scope: CoroutineScope? = null
     private var frontPackage: CharSequence? = null
     private var frontClass: CharSequence? = null
+
+    /** A button that has just been learnt: its release is not a press. */
+    private var learnt = SpareButtons.NONE
 
     override fun onServiceConnected() {
         running = this
@@ -64,7 +68,7 @@ class HomeKeyService : AccessibilityService() {
     }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode != KeyEvent.KEYCODE_HOME) return false
+        if (event.keyCode != KeyEvent.KEYCODE_HOME) return onOtherKey(event)
         val now = SystemClock.uptimeMillis()
         when (event.action) {
             KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0) {
@@ -76,6 +80,28 @@ class HomeKeyService : AccessibilityService() {
                 if (event.isCanceled) presses.cancel() else act(presses.up(now))
             }
         }
+        return true
+    }
+
+    /**
+     * The button chosen for the App Switcher works in every app. All others pass through untouched and unrecorded, except
+     * while the user is choosing one: some buttons are handled by Android itself and would never reach the launcher.
+     */
+    private fun onOtherKey(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && SpareButtons.isSpare(event.keyCode)) {
+            if (HomeRequests.learner?.invoke(event.keyCode) == true) {
+                learnt = event.keyCode
+                return true
+            }
+        }
+        if (event.keyCode == learnt) {
+            if (event.action == KeyEvent.ACTION_UP) learnt = SpareButtons.NONE
+            return true
+        }
+        if (event.keyCode == SpareButtons.NONE || event.keyCode != services.settings.settings.value.switcherButton) return false
+        // In front, the launcher sees the button itself and can also close the App Switcher with it.
+        if (HomeRequests.receiver != null) return false
+        if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) HomeRequests.deliver(this, HomeRequest.Switcher)
         return true
     }
 

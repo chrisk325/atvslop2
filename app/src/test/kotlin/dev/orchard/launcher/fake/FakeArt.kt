@@ -11,6 +11,7 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import androidx.compose.ui.graphics.ImageBitmap
 import dev.orchard.launcher.R
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.model.TileArt
@@ -31,11 +32,21 @@ object FakeArt {
         letterSpacing = -0.03f
     }
 
-    fun tile(top: Long, bottom: Long, glyph: Canvas.(w: Float, h: Float) -> Unit): TileArt = TileBaker.bake { canvas ->
-        val w = TileBaker.WIDTH.toFloat()
-        val h = TileBaker.HEIGHT.toFloat()
-        canvas.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP) })
-        canvas.glyph(w, h)
+    private val faces = java.util.IdentityHashMap<ImageBitmap, (Canvas) -> Unit>()
+
+    /** The banner behind a [tile], in the size apps ship for 4K TVs. */
+    fun banner(tile: ImageBitmap): Bitmap? = faces[tile]?.let { face ->
+        Bitmap.createBitmap(TileBaker.WIDTH * 2, TileBaker.HEIGHT * 2, Bitmap.Config.ARGB_8888).also { face(Canvas(it).apply { scale(2f, 2f) }) }
+    }
+
+    fun tile(top: Long, bottom: Long, glyph: Canvas.(w: Float, h: Float) -> Unit): TileArt {
+        val face = { canvas: Canvas ->
+            val w = TileBaker.WIDTH.toFloat()
+            val h = TileBaker.HEIGHT.toFloat()
+            canvas.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP) })
+            canvas.glyph(w, h)
+        }
+        return TileBaker.bake(face = face).also { faces[it.tile] = face }
     }
 
     fun wordmark(top: Long, bottom: Long, word: String, color: Long = 0xFFFFFFFF, size: Float = 74f, weight: Int = 750): TileArt =

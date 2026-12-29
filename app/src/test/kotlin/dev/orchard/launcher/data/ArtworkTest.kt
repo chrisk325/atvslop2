@@ -148,7 +148,18 @@ class ArtworkTest {
     }
 
     @Test fun `wallpapers and app backdrops are always there`() = runBlocking<Unit> {
-        assertEquals(listOf("dusk", "ocean", "aurora", "dunes", "bloom", "graphite"), loader.wallpapers.map { it.id })
+        assertEquals("the first ones never move: they stand in on first run and in the screensaver", listOf("dusk", "ocean", "aurora", "dunes", "bloom", "graphite"), loader.wallpapers.take(6).map { it.id })
+        assertEquals(31, loader.wallpapers.distinctBy { it.id }.size)
+        for (picture in loader.wallpapers) {
+            val scene = loader.wallpaper(picture.id)
+            assertEquals("wallpaper:${picture.id}", scene.key)
+            assertEquals(picture.id, 16 / 9f, scene.sharp.width / scene.sharp.height.toFloat(), 0.01f)
+            assertTrue(picture.id, picture.credit.isNotEmpty())
+        }
+        val soft = loader.softWallpaper("valley")
+        assertEquals("soft:wallpaper:valley", soft.key)
+        assertSame(soft, loader.softWallpaper("valley"))
+        assertEquals(240, soft.sharp.width)
         val dir = File(System.getProperty("captures.dir") ?: "../captures").apply { mkdirs() }
         assertEquals(1280, loader.wallpaper("ocean").sharp.width)
         assertEquals("wallpaper:dusk", loader.wallpaper("from a newer version").key)

@@ -50,7 +50,7 @@ class Film(val rule: AndroidComposeTestRule<*, out ComponentActivity>, val world
         rule.mainClock.autoAdvance = false
         rule.setContent {
             val scope = rememberCoroutineScope()
-            launcher = remember { LauncherState(world.services, scope) }
+            launcher = remember { LauncherState(world.services, scope) { rule.mainClock.currentTime } }
             view = LocalView.current
             CompositionLocalProvider(LocalWallClock provides WallClock { LocalTime.of(9, 41) }) { LauncherRoot(launcher, grabber, tier) }
         }

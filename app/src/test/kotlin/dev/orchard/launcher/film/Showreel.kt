@@ -124,7 +124,7 @@ class ReelEdit : Reel("07-rearrange-apps") {
         press(Up, 700); press(Up, 1000); press(Left, 600); press(Left, 800)
         press(Select, 900)
         press(Down, 800)
-        press(Select, 600); press(PlayPause, 1000); press(Select, 1500)
+        press(Select, 600); hold(Select, 900); press(Select, 1500)
         press(Back, 1300)
     }
 }
@@ -145,8 +145,7 @@ class ReelFolder : Reel("08-folders") {
 class ReelSwitcher : Reel("09-app-switcher") {
     override fun Film.scene() {
         run(400)
-        ui { onHomePressed(); onHomePressed() }
-        run(1300)
+        press(Back, 90); press(Back, 1300)
         press(Right, 700); press(Right, 700); press(Right, 900)
         press(Up, 1100)
         press(Left, 900)

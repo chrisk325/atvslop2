@@ -48,16 +48,24 @@ interface ArtworkLoader {
     /** Full-screen artwork with its blurred copy. */
     suspend fun scene(uri: String): SceneArt?
 
-    /** A scene painted from an app's icon colours, for apps that publish nothing. */
+    /** A scene painted from an app's icon colours: its card in the App Switcher when it publishes nothing. */
     suspend fun appScene(app: AppInfo): SceneArt
 
     /** A built-in wallpaper. */
     suspend fun wallpaper(id: String): SceneArt
 
     val wallpapers: List<Wallpaper>
+
+    /** The same wallpaper out of focus, sharp nowhere: what an app's logo stands on. */
+    suspend fun softWallpaper(id: String): SceneArt
+
+    /** An app's logo by itself, to stand on a wallpaper. Null if its icon only works as a whole. */
+    suspend fun logo(app: AppInfo): ImageBitmap?
 }
 
-class Wallpaper(val id: String, val name: String)
+class Wallpaper(val id: String, val name: String, val group: Group = Group.Original, val credit: String = "") {
+    enum class Group(val title: String) { Nature("Nature"), Space("Space"), Original("Orchard Originals") }
+}
 
 /** Apps opened from (or seen by) the launcher, most recent first. */
 interface RecentsSource {

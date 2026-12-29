@@ -23,6 +23,8 @@ import dev.orchard.launcher.model.TileArt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -132,6 +134,48 @@ class IconPainterTest {
             assertTrue(contrast(tile.at(0.06f, 0.5f), tile.at(0.5f, 0.72f)) > 2.5)
         }
     }
+
+    // region Logos
+
+    private val gradientBanner = drawable(640, 360) {
+        drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, 360f, 0xFF9146FF.toInt(), 0xFF5B1FC2.toInt(), Shader.TileMode.CLAMP) })
+        word("twitch", 320f, 205f, 120f, 0xFFFFFFFF)
+    }
+    private val whiteBanner = drawable(320, 180) { drawColor(Color.WHITE); drawRoundRect(RectF(96f, 60f, 224f, 120f), 14f, 14f, flat(0xFFFF0033)); play(160f, 90f, 14f, 0xFFFFFFFF) }
+    private val darkOnWhite = drawable(320, 180) { drawColor(Color.WHITE); word("tubi", 160f, 108f, 60f, 0xFF10131A) }
+    private val photo = drawable(320, 180) { for (x in 0 until 320 step 8) drawRect(x.toFloat(), 0f, x + 8f, 180f, flat(0xFF000000 or (x * 73421L and 0xFFFFFF))) }
+
+    @Test fun `a logo on a plain banner is lifted off it`() {
+        for ((i, art) in listOf(banner, roundedBanner, gradientBanner, whiteBanner, wordmark, stripe, square, adaptiveGradient, freeform).withIndex()) {
+            val logo = LogoPainter.lift(art)
+            assertNotNull("$i", logo)
+            assertTrue(logo!!.width <= LogoPainter.WIDTH && logo.height <= LogoPainter.HEIGHT)
+            val pixels = IntArray(logo.width * logo.height).also { logo.getPixels(it, 0, logo.width, 0, 0, logo.width, logo.height) }
+            assertTrue("$i: its background is gone", pixels.count { Color.alpha(it) < 20 } > pixels.size * 0.004)
+        }
+        val badge = LogoPainter.lift(whiteBanner)!!
+        assertColor("white inside a badge is part of it", 0xFFFFFFFF, badge.getPixel(badge.width / 2, badge.height / 2))
+        assertEquals(255, Color.alpha(badge.getPixel(badge.width / 2, badge.height / 2)))
+        val fringe = LogoPainter.lift(banner)!!.let { logo -> (0 until logo.width).map { logo.getPixel(it, logo.height / 2) } }.filter { Color.alpha(it) > 128 }
+        assertTrue("no rim of the old background", fringe.all { ColorUtils.calculateLuminance(it or (255 shl 24)) > 0.12 })
+    }
+
+    @Test fun `a logo that could not be read on a wallpaper stays on its icon`() {
+        for (art in listOf(darkOnWhite, photo, darkGlyph, adaptiveGlyph)) assertNull(LogoPainter.lift(art))
+    }
+
+    @Test fun `logos stand on a wallpaper`() {
+        val art = listOf(banner, roundedBanner, gradientBanner, whiteBanner, wordmark, stripe, square, adaptiveGradient, freeform)
+        val sheet = Bitmap.createBitmap(3 * 780, 3 * 320, Bitmap.Config.ARGB_8888)
+        Canvas(sheet).apply {
+            drawColor(0xFF5A6B80.toInt())
+            art.forEachIndexed { i, it -> LogoPainter.lift(it)?.let { logo -> drawBitmap(logo, i % 3 * 780 + 390f - logo.width / 2, i / 3 * 320 + 160f - logo.height / 2, null) } }
+        }
+        val dir = File(System.getProperty("captures.dir") ?: "../captures").apply { mkdirs() }
+        File(dir, "logos.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    // endregion
 
     @Test fun `every kind of artwork makes a tile worth looking at`() {
         val tiles = listOf(

@@ -11,6 +11,7 @@ internal object DefaultLayout {
     private val dockOrder = listOf(
         "com.nuvio.tv",
         "com.nuvio",
+        "io.gh.reisxd.tizentube.",
         "com.google.android.youtube.tv",
         "com.netflix.ninja",
         "com.amazon.amazonvideo.livingroom",

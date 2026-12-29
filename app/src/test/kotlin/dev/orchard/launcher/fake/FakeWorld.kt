@@ -1,20 +1,27 @@
 package dev.orchard.launcher.fake
 
+import android.content.res.Resources
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.drawable.BitmapDrawable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import dev.orchard.launcher.BuiltIn
+import dev.orchard.launcher.data.LogoPainter
+import dev.orchard.launcher.data.Picture
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.model.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.robolectric.RuntimeEnvironment
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -169,6 +176,7 @@ class FakeShelf : ShelfSource {
 class FakeArtwork : ArtworkLoader {
     private val thumbs = HashMap<String, ImageBitmap>()
     private val scenes = HashMap<String, SceneArt>()
+    private val logos = HashMap<String, ImageBitmap?>()
 
     /** What a slow network costs each picture, in ms. */
     var latency = 0L
@@ -187,8 +195,20 @@ class FakeArtwork : ArtworkLoader {
         Canvas(bmp).drawRect(0f, 0f, 1280f, 720f, Paint().apply { shader = LinearGradient(0f, 0f, 1280f, 720f, app.art.accent.toArgb(), app.art.accentDeep.toArgb(), Shader.TileMode.CLAMP) })
         make(app.id, bmp)
     }
-    override suspend fun wallpaper(id: String): SceneArt = scenes.getOrPut("wp:$id") { make("wp:$id", FakeArt.scene("art:wallpaper-$id")) }
-    override val wallpapers = listOf(Wallpaper("dusk", "Dusk"), Wallpaper("ocean", "Ocean"), Wallpaper("aurora", "Aurora"), Wallpaper("dunes", "Dunes"))
+    override suspend fun wallpaper(id: String): SceneArt = scenes.getOrPut("wp:$id") {
+        val picture = Picture.all.firstOrNull { it.wallpaper.id == id } ?: Picture.all.first()
+        make("wp:$id", BitmapFactory.decodeResource(RuntimeEnvironment.getApplication().resources, picture.resource, BitmapFactory.Options().apply { inScaled = false }))
+    }
+    override suspend fun softWallpaper(id: String): SceneArt {
+        val sharp = wallpaper(id)
+        return scenes.getOrPut("soft:$id") {
+            SceneArt("soft:$id", Blur.backdrop(sharp.sharp.asAndroidBitmap()).asImageBitmap(), sharp.blurred, sharp.accent)
+        }
+    }
+    override suspend fun logo(app: AppInfo): ImageBitmap? = logos.getOrPut(app.id) {
+        FakeArt.banner(app.art.tile)?.let { LogoPainter.lift(BitmapDrawable(Resources.getSystem(), it))?.asImageBitmap() }
+    }
+    override val wallpapers = Picture.all.map { it.wallpaper }
     private fun make(key: String, bmp: android.graphics.Bitmap) = SceneArt(key, bmp.asImageBitmap(), Blur.bake(bmp).asImageBitmap(), Color(0xFF5E7CE2))
 }
 
