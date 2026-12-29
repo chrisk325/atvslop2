@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.media.tv.TvContract
@@ -19,6 +20,7 @@ import dev.orchard.launcher.model.ShelfAspect
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRow
 import dev.orchard.launcher.model.ShelfRowKind
+import dev.orchard.launcher.model.SmartTubeState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -250,13 +252,66 @@ class TvShelfSourceTest {
         })
     }
 
+    /** Installs SmartTube as far as others can tell: an app with a receiver for the TV having started. */
+    private fun installSmartTube() {
+        plays(SMARTTUBE)
+        val component = ComponentName(SMARTTUBE, SMARTTUBE_RECEIVER)
+        val packages = shadowOf(context.packageManager)
+        packages.addOrUpdateReceiver(ActivityInfo().apply {
+            packageName = SMARTTUBE
+            name = component.className
+            exported = true
+            applicationInfo = ApplicationInfo().also { it.packageName = SMARTTUBE }
+        })
+        packages.addIntentFilterForReceiver(component, IntentFilter(Intent.ACTION_BOOT_COMPLETED))
+    }
+
+    private fun installStockLauncher() = shadowOf(context.packageManager).installPackage(PackageInfo().apply {
+        packageName = "com.google.android.tvlauncher"
+        applicationInfo = ApplicationInfo().also { it.packageName = packageName }
+    })
+
+    private fun asked() = shadowOf(context).broadcastIntents.filter { it.component == ComponentName(SMARTTUBE, SMARTTUBE_RECEIVER) }
+
+    @Test fun `SmartTube that never shared anything is asked to, once`() {
+        installSmartTube(); installStockLauncher(); plays(TIZENTUBE)
+        nuvioWatchNext(northlight)
+        val source = start()
+        eventually("asked") { asked().size == 1 }
+        assertTrue("wakes an app that was never opened", asked().single().flags and Intent.FLAG_INCLUDE_STOPPED_PACKAGES != 0)
+        assertEquals("Android 13 drops what the receiver does not list", "android.intent.action.QUICKBOOT_POWERON", asked().single().action)
+        assertEquals(SmartTubeState.Silent, source.smartTube.value)
+        repeat(3) { source.refresh(); settle(100) }
+        assertEquals("a second request would restart its sync", 1, asked().size)
+
+        change(Channels.CONTENT_URI) {
+            val channel = put("channel", "package_name" to SMARTTUBE, "type" to Channels.TYPE_PREVIEW, "display_name" to "History")
+            video(channel, "Peaks", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        }
+        eventually("rows") { source.shelves.value.keys == setOf(NUVIO, SMARTTUBE, TIZENTUBE) }
+        assertEquals(SmartTubeState.Sharing, source.smartTube.value)
+        assertEquals(1, asked().size)
+    }
+
+    @Test fun `SmartTube is not bothered where it would refuse, until the launcher it wants is there`() {
+        installSmartTube()
+        nuvioWatchNext(northlight)
+        val source = start()
+        eventually("told") { source.smartTube.value == SmartTubeState.NeedsLauncher }
+        assertTrue(asked().isEmpty())
+        installStockLauncher()
+        source.refresh()
+        eventually("asked") { asked().size == 1 }
+        assertEquals(SmartTubeState.Silent, source.smartTube.value)
+    }
+
     private fun video(channel: Long, title: String, link: String?, art: String = "https://i.ytimg.com/vi/aaaaaaaaaaa/hq720.jpg") = put(
         "preview_program", "package_name" to SMARTTUBE, "channel_id" to channel, "type" to PreviewPrograms.TYPE_MOVIE, "title" to title,
         "intent_uri" to link, "poster_art_uri" to art, "poster_art_aspect_ratio" to PreviewPrograms.ASPECT_RATIO_16_9,
     )
 
     @Test fun `TizenTube, which publishes nothing, shows SmartTube's rows and plays them itself`() {
-        plays(TIZENTUBE); plays(SMARTTUBE); plays("com.android.chrome", host = null)
+        plays(TIZENTUBE); installSmartTube(); plays("com.android.chrome", host = null)
         youtube("Recommended", 1, "Alps" to 5L)
         val channel = put("channel", "package_name" to SMARTTUBE, "type" to Channels.TYPE_PREVIEW, "display_name" to "Subscriptions")
         video(channel, "Peaks", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
@@ -273,8 +328,7 @@ class TvShelfSourceTest {
         assertEquals("https://www.youtube.com/watch?v=a-b_c123XYZ", row.items.first { it.title == "By picture" }.intentUri)
         assertTrue("SmartTube's own row is untouched", source.rows(SMARTTUBE).single().items.all { it.packageName == SMARTTUBE })
 
-        val woken = shadowOf(context).broadcastIntents.single { it.component?.packageName == SMARTTUBE }
-        assertEquals("com.liskovsoft.leanbackassistant.channels.UpdateChannelsReceiver", woken.component?.className)
+        eventually("asked for newer rows") { asked().size == 1 }
 
         settings.update { it.copy(mutedShelves = setOf(SMARTTUBE)) }
         eventually("muted apps still lend") { source.shelves.value.keys == setOf(YOUTUBE, TIZENTUBE) }
@@ -438,6 +492,7 @@ class TvShelfSourceTest {
         const val YOUTUBE = "com.google.android.youtube.tv"
         const val TIZENTUBE = "io.gh.reisxd.tizentube.cobalt"
         const val SMARTTUBE = "org.smarttube.stable"
+        const val SMARTTUBE_RECEIVER = "com.liskovsoft.leanbackassistant.channels.UpdateChannelsReceiver"
         const val PRIME = "com.amazon.amazonvideo.livingroom"
     }
 }

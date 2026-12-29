@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.net.toUri
 
 /**
  * Where Android keeps each screen we send people to. TV firmware leaves many of them out or hides them under a name of
@@ -91,6 +92,9 @@ object SystemScreens {
         Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS),
         settings,
     )
+
+    fun store(packageName: String) = listOf("market://details?id=$packageName", "https://play.google.com/store/apps/details?id=$packageName")
+        .map { Intent(Intent.ACTION_VIEW, it.toUri()) }
 
     fun uninstall(packageName: String) = listOf(Intent(Intent.ACTION_DELETE, packageUri(packageName))) + appDetails(packageName)
 }

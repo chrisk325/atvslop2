@@ -48,6 +48,7 @@ fun SettingsScreen(state: SettingsState) {
     SideEffect { state.glassInUse = tier }
     LaunchedEffect(launcher.resumed) { if (launcher.resumed) state.recheck() }
     LaunchedEffect(state) { state.followAccess() }
+    LaunchedEffect(state) { state.followSmartTube() }
 
     OpeningWindow(state) {
         LeftPane(state)

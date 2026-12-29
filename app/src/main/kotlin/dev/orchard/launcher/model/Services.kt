@@ -16,11 +16,25 @@ interface ShelfSource {
     /** Whether Android lets us read other apps' titles (READ_TV_LISTINGS). */
     val hasAccess: StateFlow<Boolean>
 
+    /** Where YouTube suggestions stand: most YouTube players only have those that SmartTube shares. */
+    val smartTube: StateFlow<SmartTubeState>
+
     /** Re-reads the database; cheap to call on every resume. */
     fun refresh()
 
     /** Hides one title from Continue Watching ("Remove from Continue Watching"). */
     fun dismiss(item: ShelfItem)
+}
+
+enum class SmartTubeState {
+    Missing,
+
+    /** It refuses to share anything, because it finds none of the launchers it knows. */
+    NeedsLauncher,
+
+    /** It was asked, but has not shared anything yet. */
+    Silent,
+    Sharing,
 }
 
 interface LayoutStore {
@@ -95,6 +109,9 @@ interface SystemActions {
     fun openShelfItem(item: ShelfItem, app: AppInfo?): Boolean
     fun appDetails(packageName: String)
     fun uninstall(packageName: String)
+
+    /** Shows an app in the TV's app store. */
+    fun openStore(packageName: String): Boolean
 
     fun isDefaultLauncher(): Boolean
 

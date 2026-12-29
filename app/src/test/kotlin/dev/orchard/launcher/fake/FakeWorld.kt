@@ -167,6 +167,7 @@ class FakeShelf : ShelfSource {
     ))
     override val shelves = MutableStateFlow(listOf(nuvio, youtube, prime).associateBy { it.packageName })
     override val hasAccess = MutableStateFlow(true)
+    override val smartTube = MutableStateFlow(SmartTubeState.Missing)
     override fun refresh() {}
     override fun dismiss(item: ShelfItem) {
         shelves.value = shelves.value.mapValues { (_, c) -> c.copy(rows = c.rows.map { r -> r.copy(items = r.items.filter { it.id != item.id }) }.filter { it.items.isNotEmpty() }) }
@@ -238,6 +239,7 @@ class FakeSystem : SystemActions {
     override fun openShelfItem(item: ShelfItem, app: AppInfo?) = did("title:${item.id}")
     override fun appDetails(packageName: String) { did("details:$packageName") }
     override fun uninstall(packageName: String) { did("uninstall:$packageName") }
+    override fun openStore(packageName: String) = did("store:$packageName")
     override fun isDefaultLauncher() = default
     override fun requestDefaultLauncher() = did("default")
     override fun isHomeServiceEnabled() = false

@@ -4,8 +4,10 @@ import dev.orchard.launcher.BuildConfig
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
+import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.SmartTubeState
 import dev.orchard.launcher.ui.settings.SettingsAction.Open
 import dev.orchard.launcher.ui.settings.SettingsAction.Toggle
 import java.util.Locale
@@ -232,17 +234,11 @@ object SettingsPages {
             },
             header = "Apps That Share Titles",
         )
-        val waiting = facts.apps.filter { "tizentube" in it.packageName.lowercase() && it.packageName !in facts.publishers && it.packageName !in facts.settings.mutedShelves }
-        if (facts.titlesAllowed && waiting.isNotEmpty()) sections += SettingsSection(
-            waiting.map { app ->
-                SettingsRow(
-                    "needs:${app.packageName}", app.label, Art.App(app.id),
-                    "${app.label} doesn't share its suggestions with this TV. Keep SmartTube or the YouTube app installed and signed in to your account: " +
-                        "their videos then appear here and open in ${app.label}.",
-                    value = "Needs SmartTube or YouTube",
-                )
-            },
-        )
+        val waiting = facts.apps.filter { app ->
+            val name = app.packageName.lowercase()
+            ("tizentube" in name || "smarttube" in name) && app.packageName !in facts.publishers && app.packageName !in facts.settings.mutedShelves
+        }
+        if (facts.titlesAllowed && waiting.isNotEmpty()) sections += SettingsSection(waiting.map { withoutVideos(it, facts.smartTube) })
         if (!facts.titlesAllowed) sections += SettingsSection(
             listOf(SettingsRow(
                 "adb", "Allow from a Computer", Art.Command(GRANT_TITLES),
@@ -251,6 +247,23 @@ object SettingsPages {
             header = "If Nothing Happens",
         )
         return SettingsPage("Continue Watching", sections)
+    }
+
+    /** A YouTube player that has nothing to show, and what would change that. */
+    private fun withoutVideos(app: AppInfo, smartTube: SmartTubeState): SettingsRow {
+        val (value, detail) = when (smartTube) {
+            SmartTubeState.NeedsLauncher -> "Needs Projectivy Launcher" to
+                "SmartTube only shares its videos on a TV that has a launcher it knows, and yours has none of them. " +
+                "Select to install Projectivy Launcher from Google Play. You never have to open it."
+            SmartTubeState.Silent -> "Waiting for SmartTube" to
+                "Orchard has asked SmartTube for its videos. If none appear within a few minutes, open SmartTube and check that you are signed in, " +
+                "and that Disable Channels Service is off in its settings, under Player and Developer Options."
+            else -> "Needs SmartTube or YouTube" to
+                "${app.label} doesn't share its suggestions with this TV. Keep SmartTube or the YouTube app installed and signed in to your account: " +
+                "their videos then appear here and open in ${app.label}."
+        }
+        val action = SettingsAction.OpenStore("com.spocky.projengmenu").takeIf { smartTube == SmartTubeState.NeedsLauncher }
+        return SettingsRow("needs:${app.packageName}", app.label, Art.App(app.id), detail, value = value, action = action)
     }
 
     private fun appearance(facts: SettingsFacts): SettingsPage {

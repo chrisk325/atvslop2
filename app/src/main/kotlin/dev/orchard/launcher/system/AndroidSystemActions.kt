@@ -126,6 +126,7 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
         startFirst(SystemScreens.uninstall(packageName))
     }
 
+    override fun openStore(packageName: String): Boolean = startFirst(SystemScreens.store(packageName))
     override fun openSystemSettings(): Boolean = startFirst(SystemScreens.all)
     override fun openWifiSettings(): Boolean = startFirst(SystemScreens.wifi)
     override fun openBluetoothSettings(): Boolean = startFirst(SystemScreens.bluetooth)

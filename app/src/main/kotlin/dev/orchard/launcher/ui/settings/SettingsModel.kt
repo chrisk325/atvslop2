@@ -8,6 +8,7 @@ import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.SmartTubeState
 import dev.orchard.launcher.model.Wallpaper
 import dev.orchard.launcher.model.hide
 import dev.orchard.launcher.model.isInDock
@@ -106,6 +107,7 @@ sealed interface SettingsAction {
     data object LearnButton : SettingsAction
     data object ForgetButton : SettingsAction
     data object AllowTitles : SettingsAction
+    data class OpenStore(val packageName: String) : SettingsAction
     data object SetAsDefault : SettingsAction
     data object HomeTakeover : SettingsAction
     data object OwnAppInfo : SettingsAction
@@ -181,6 +183,7 @@ data class SettingsFacts(
     val device: DeviceFacts,
     /** Waiting for the user to press the button that should open the App Switcher. */
     val listening: Boolean = false,
+    val smartTube: SmartTubeState = SmartTubeState.Missing,
 )
 
 @Immutable

@@ -41,6 +41,8 @@ nothing gets its logo over the blurred wallpaper instead; there is no way for a 
 
 **TizenTube** publishes nothing, because it wraps YouTube's TV site. If SmartTube or the YouTube app is installed too and signed in,
 Orchard shows their rows for TizenTube as well and plays the videos there. SmartTube is preferred when both are.
+Orchard asks SmartTube for its rows whenever the Home Screen comes up. SmartTube only answers if it finds a launcher it knows on the TV
+(the one from Google, or Projectivy Launcher; it doesn't have to be in use). Settings → Continue Watching says so when none is there.
 
 ## Smoothness
 

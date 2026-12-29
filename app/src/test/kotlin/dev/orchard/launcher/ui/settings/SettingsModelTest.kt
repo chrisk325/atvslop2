@@ -12,6 +12,7 @@ import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.SmartTubeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -189,6 +190,9 @@ class SettingsModelTest {
         fun page(facts: SettingsFacts) = SettingsPages.build(PageId.ContinueWatching, facts).rows
         val facts = facts().copy(apps = FakeWorld.catalogue + tizenTube)
         assertEquals("Needs SmartTube or YouTube", page(facts).last().value)
+        assertEquals("Waiting for SmartTube", page(facts.copy(smartTube = SmartTubeState.Silent)).last().value)
+        val blocked = page(facts.copy(smartTube = SmartTubeState.NeedsLauncher)).last()
+        assertEquals(SettingsAction.OpenStore("com.spocky.projengmenu"), blocked.action)
         assertEquals("On", page(facts.copy(publishers = setOf(TIZENTUBE))).first { it.title == "TizenTube" }.value)
         assertTrue(page(facts()).none { "TizenTube" in it.title })
     }

@@ -108,6 +108,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
 
     private var status by mutableStateOf(SystemStatus())
     private var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
+    private var smartTube by mutableStateOf(launcher.services.shelf.smartTube.value)
     private var freed by mutableStateOf<Int?>(null)
     private val listening get() = launcher.buttonLearner != null
     private var calledOff = false
@@ -139,6 +140,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 version = BuildConfig.VERSION_NAME,
             ),
             listening = listening,
+            smartTube = smartTube,
         )
     }
 
@@ -163,6 +165,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     }
 
     suspend fun followAccess(): Nothing = launcher.services.shelf.hasAccess.collect { titlesAllowed = it }
+    suspend fun followSmartTube(): Nothing = launcher.services.shelf.smartTube.collect { smartTube = it }
 
     /** How far other pages have pushed [page] aside. Read while drawing. */
     fun covered(page: PageEntry): Float {
@@ -264,6 +267,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 system.playSound(UiSound.Select)
             }
             SettingsAction.AllowTitles -> system.requestTvListingsPermission()
+            is SettingsAction.OpenStore -> system.openStore(action.packageName)
             SettingsAction.SetAsDefault -> if (status.isDefault) system.openSystemSettings() else system.requestDefaultLauncher()
             SettingsAction.HomeTakeover ->
                 if (status.homeServiceOn) launcher.services.settings.update { it.after(SettingsAction.Toggle(Flag.HomeButton)) }
