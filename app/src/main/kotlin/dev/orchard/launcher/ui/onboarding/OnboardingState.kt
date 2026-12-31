@@ -31,7 +31,7 @@ enum class OnboardingStep(val title: String, val text: String) {
     Speed(
         "Make Orchard Faster",
         "This installs Orchard again, compiled for your TV. Your settings stay.\n" +
-            "Choose Update when Android asks. It closes for about a minute.",
+            "Allow it if Android asks. The screen then goes dark for a minute or two.",
     ),
     Shortcuts("A Few Shortcuts", "You can find these again in Settings, under Remotes and Buttons."),
 }
@@ -55,7 +55,7 @@ fun OnboardingStep.choices(titlesAllowed: Boolean, isHome: Boolean, working: Boo
             Choice("Not Now", OnboardingAction.Next),
         )
     OnboardingStep.Speed ->
-        if (working) listOf(Choice("Preparing…", OnboardingAction.Optimize))
+        if (working) listOf(Choice("Screen goes dark for a minute…", OnboardingAction.Optimize))
         else listOf(Choice("Optimize Now", OnboardingAction.Optimize), Choice("Not Now", OnboardingAction.Close))
     OnboardingStep.Shortcuts -> listOf(Choice("Start Using Orchard", OnboardingAction.Finish))
 }

@@ -188,6 +188,9 @@ interface Optimizer {
 
     /** Closes the launcher for a moment if all goes well, after Android has asked the user. */
     fun start()
+
+    /** The launcher is in front again; goes on if the user was away to allow this. */
+    fun resumed()
 }
 
 enum class NetworkState { Offline, Wifi, Ethernet }

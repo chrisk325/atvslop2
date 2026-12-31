@@ -584,11 +584,11 @@ object SettingsPages {
         val (value, detail) = when (state) {
             OptimizerState.Unknown -> null to "Checking how Orchard is installed on this TV."
             OptimizerState.Needed -> "Recommended" to
-                "Android only translates Orchard as it goes, which makes it stutter. This installs Orchard once more over itself, and Android translates it " +
-                "for this TV's processor on the way. Choose Update when Android asks. Orchard closes for a minute and comes back with all your settings."
-            OptimizerState.Working -> "Preparing…" to "Choose Update when Android asks. Orchard then closes for a minute and comes back faster."
+                "Android only translates Orchard as it goes, which makes it stutter. This installs Orchard over itself once more, translated for this " +
+                "TV's processor. If Android asks, allow Orchard to install apps, then choose Update. The screen goes dark for a minute or two."
+            OptimizerState.Working -> "Preparing…" to "Choose Update if Android asks. The screen then goes dark for a minute or two until Orchard is back, with all your settings. Leave the TV on."
             OptimizerState.Failed -> "Try Again" to
-                "Android did not install Orchard. If it asked whether Orchard may install apps, allow that and try again: Orchard only installs itself."
+                "Android did not install Orchard. Try once more, and allow Orchard to install apps if you are asked. It only ever installs itself."
             OptimizerState.Refused -> "Not Yet" to
                 "Orchard was installed again, but your TV left it as it was. Android will catch up on its own while the TV is idle. You can also try once more."
             OptimizerState.Optimized -> "Done" to "Orchard is translated for this TV's processor and runs as fast as it can."

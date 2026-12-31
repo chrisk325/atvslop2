@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.design.LocalGlassSource
 import dev.orchard.launcher.design.LocalGlassTier
@@ -68,7 +69,8 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                 if (launcher.ready && !launcher.settings.onboardingDone && launcher.topOverlay == null) launcher.open(Overlay.Onboarding)
             }
             LaunchedEffect(launcher.ready, launcher.settings.onboardingDone) { if (launcher.ready && launcher.settings.onboardingDone) launcher.offerToOptimize() }
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
+            LaunchedEffect(launcher.resumed) { if (launcher.resumed) launcher.services.optimizer.resumed() }
+            Box(Modifier.fillMaxSize().background(Color.Black).then(if (launcher.described) Modifier else Modifier.clearAndSetSemantics {})) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val zoom = launcher.launchProgress.value
                     val cover = launcher.overlays.firstOrNull()

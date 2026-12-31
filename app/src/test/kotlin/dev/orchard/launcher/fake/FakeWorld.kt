@@ -286,4 +286,5 @@ class FakeOptimizer : Optimizer {
     var started = 0
     override fun markOffered() { offered = true }
     override fun start() { started++; state.value = OptimizerState.Working }
+    override fun resumed() {}
 }

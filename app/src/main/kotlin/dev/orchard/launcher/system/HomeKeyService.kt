@@ -28,9 +28,6 @@ class HomeKeyService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val presses = HomePressClassifier()
     private val checkHeld = Runnable { act(presses.held(SystemClock.uptimeMillis())) }
-
-    /** Apps ask which services there are when one is switched on; by then this one has to have finished introducing itself. */
-    private val settled = Runnable { listen() }
     private val homeActivities = HashMap<String, Set<String>>()
     private val services by lazy { (application as OrchardApp).services }
     private var scope: CoroutineScope? = null
@@ -47,21 +44,7 @@ class HomeKeyService : AccessibilityService() {
                 services.settings.settings.map { it.homeButtonOverride }.distinctUntilChanged().collect(::filterKeys)
             }
         }
-        handler.postDelayed(settled, SETTLE_MS)
         if (firstConnectionSinceBoot() && services.settings.settings.value.homeButtonOverride) HomeRequests.deliver(this, HomeRequest.Home)
-    }
-
-    /**
-     * Listens for windows only while another app is in front. For as long as any service gives feedback, everything drawn
-     * describes itself to it many times a second, in case it is a screen reader; on a slow TV that alone costs the
-     * launcher its smoothness. Without a feedback type this service only gets keys, and nothing is described for it.
-     */
-    private fun listen() {
-        val info = serviceInfo ?: return
-        val type = if (inFront) 0 else AccessibilityServiceInfo.FEEDBACK_GENERIC
-        if (info.feedbackType == type) return
-        info.feedbackType = type
-        serviceInfo = info
     }
 
     /** With the takeover off, no key should make a detour through this process. */
@@ -155,7 +138,6 @@ class HomeKeyService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         running = null
-        handler.removeCallbacks(settled)
         handler.removeCallbacks(checkHeld)
         scope?.cancel()
         return super.onUnbind(intent)
@@ -166,24 +148,10 @@ class HomeKeyService : AccessibilityService() {
 
     companion object {
         private const val LAST_BOOT = "last_boot"
-        private const val SETTLE_MS = 1_500L
 
         /** The service while Android has it switched on. */
         var running: HomeKeyService? = null
             private set
-
-        /** Our own window is on screen. */
-        private var inFront = false
-
-        fun launcherInFront(yes: Boolean) {
-            inFront = yes
-            if (yes) takeover.returned()
-            running?.run {
-                if (yes) frontPackage = null
-                handler.removeCallbacks(settled)
-                listen()
-            }
-        }
 
         /** Shared with the launcher, which reports the apps it opens. */
         val takeover = TakeoverGuard()

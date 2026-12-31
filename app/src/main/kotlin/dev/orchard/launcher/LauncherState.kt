@@ -182,6 +182,12 @@ class LauncherState(
     var resumed by mutableStateOf(true)
         private set
 
+    /**
+     * Whether everything on screen is described to accessibility services. Compose does that many times a second for any
+     * service at all, even one that only listens to buttons, and on a slow TV it costs as much as the animations do.
+     */
+    var described by mutableStateOf(true)
+
     var launchSource by mutableStateOf<LaunchSource?>(null)
         private set
 

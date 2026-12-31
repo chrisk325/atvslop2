@@ -21,7 +21,7 @@ adb shell cmd package set-home-activity dev.orchard.launcher/.MainActivity
 
 After an install or update from an APK, Android only translates the app's code as it goes, which stutters. Orchard offers once to fix
 that (**Settings → Performance → Optimize for This TV**): it installs its own APK again with a profile, and Android 9 or later compiles
-it on the way. Choose *Update* when Android asks; Orchard closes for a minute and keeps its settings.
+it on the way. Allow Orchard to install apps and choose *Update* if Android asks. The screen goes dark for a minute or two meanwhile; all settings stay.
 
 Many Google TV builds keep giving Home to the stock launcher whatever you choose. For those, turn on
 **Settings → Default Launcher → Home Button Takeover**, which uses an accessibility service to catch the Home button.

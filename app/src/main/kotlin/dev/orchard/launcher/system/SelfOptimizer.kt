@@ -6,13 +6,16 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageInstaller.SessionParams
 import android.os.Build
+import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import androidx.profileinstaller.DeviceProfileWriter
 import androidx.profileinstaller.ProfileInstaller
 import dev.orchard.launcher.BuildConfig
@@ -30,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,10 +43,14 @@ import kotlinx.coroutines.withContext
  * compiles whatever an installation brings a profile for, so this installs the APK that is running once more over itself,
  * together with the profile that is in it. Settings stay, as with any update.
  */
-class SelfOptimizer(private val context: Context, private val scope: CoroutineScope) : Optimizer {
+class SelfOptimizer(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val app: ApplicationInfo = context.applicationInfo,
+    private val profile: () -> ByteArray? = { installProfile(context) },
+) : Optimizer {
     private val prefs = context.getSharedPreferences("system", Context.MODE_PRIVATE)
     private val installer = context.packageManager.packageInstaller
-    private val app = context.applicationInfo
     private val now = MutableStateFlow(OptimizerState.Unknown)
     override val state: StateFlow<OptimizerState> = now.asStateFlow()
 
@@ -69,10 +77,34 @@ class SelfOptimizer(private val context: Context, private val scope: CoroutineSc
     override val offered: Boolean get() = prefs.getInt(OFFERED, 0) == BuildConfig.VERSION_CODE
     override fun markOffered() = prefs.edit { putInt(OFFERED, BuildConfig.VERSION_CODE) }
 
+    /** What to go back to if nothing comes of it. */
+    private var before = OptimizerState.Needed
+
     override fun start() {
         if (now.value == OptimizerState.Working || now.value == OptimizerState.Unsupported) return
-        val before = now.value
+        before = now.value
         now.value = OptimizerState.Working
+        // Android's installer would lead to this switch as well, but forgets on the way what it was about to install.
+        val switch = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())
+        if (!context.packageManager.canRequestPackageInstalls() && ask(switch)) prefs.edit { putBoolean(ALLOWING, true) }
+        else install()
+    }
+
+    /** Remembered across restarts: some versions of Android end an app that has just been given this permission. */
+    override fun resumed() {
+        scope.launch {
+            now.first { it != OptimizerState.Unknown }
+            if (!prefs.getBoolean(ALLOWING, false)) return@launch
+            prefs.edit { remove(ALLOWING) }
+            if (now.value == OptimizerState.Optimized || now.value == OptimizerState.Unsupported) return@launch
+            if (context.packageManager.canRequestPackageInstalls()) {
+                now.value = OptimizerState.Working
+                install()
+            } else now.value = before
+        }
+    }
+
+    private fun install() {
         scope.launch {
             val session = try {
                 withContext(Quiet) { prepare() }
@@ -80,7 +112,7 @@ class SelfOptimizer(private val context: Context, private val scope: CoroutineSc
                 Log.w("Orchard", "Could not prepare the installation", e)
                 null
             }
-            if (session == null) now.value = before else commit(session, before)
+            if (session == null) now.value = OptimizerState.Failed else commit(session)
         }
     }
 
@@ -108,7 +140,7 @@ class SelfOptimizer(private val context: Context, private val scope: CoroutineSc
         return id
     }
 
-    private fun commit(id: Int, before: OptimizerState) {
+    private fun commit(id: Int) {
         val action = "${context.packageName}.INSTALLED"
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -150,29 +182,11 @@ class SelfOptimizer(private val context: Context, private val scope: CoroutineSc
         }
     }
 
-    /** The profile in the APK as this version of Android wants it, packed the way an installation brings it along. */
-    @SuppressLint("RestrictedApi")
-    private fun profile(): ByteArray? = try {
-        val file = File(context.cacheDir, "primary.prof").apply { delete() }
-        val quiet = object : ProfileInstaller.DiagnosticsCallback {
-            override fun onDiagnosticReceived(code: Int, data: Any?) = Unit
-            override fun onResultReceived(code: Int, data: Any?) = Unit
-        }
-        val writer = DeviceProfileWriter(context.assets, Executor(Runnable::run), quiet, "base.apk", "dexopt/baseline.prof", "dexopt/baseline.profm", file)
-        val written = writer.deviceAllowsProfileInstallerAotWrites() && writer.read().transcodeIfNeeded().write()
-        val zip = ByteArrayOutputStream()
-        if (written) ZipOutputStream(zip).use { it.putNextEntry(ZipEntry("primary.prof")); it.write(file.readBytes()); it.closeEntry() }
-        file.delete()
-        zip.toByteArray().takeIf { it.isNotEmpty() }
-    } catch (e: Exception) {
-        Log.w("Orchard", "No profile", e)
-        null
-    }
-
     companion object {
         private const val OFFERED = "optimizer_offered"
         private const val TRIED = "optimizer_tried"
         private const val REOPEN = "optimizer_reopen"
+        private const val ALLOWING = "optimizer_allowing"
 
         /** Long enough for any TV to compile the launcher, which it does before this process is ended. */
         private const val UNANSWERED_MS = 6 * 60_000L
@@ -188,6 +202,25 @@ class SelfOptimizer(private val context: Context, private val scope: CoroutineSc
             return true
         }
     }
+}
+
+/** The profile in the APK as this version of Android wants it, packed the way an installation brings it along. */
+@SuppressLint("RestrictedApi")
+private fun installProfile(context: Context): ByteArray? = try {
+    val file = File(context.cacheDir, "primary.prof").apply { delete() }
+    val quiet = object : ProfileInstaller.DiagnosticsCallback {
+        override fun onDiagnosticReceived(code: Int, data: Any?) = Unit
+        override fun onResultReceived(code: Int, data: Any?) = Unit
+    }
+    val writer = DeviceProfileWriter(context.assets, Executor(Runnable::run), quiet, "base.apk", "dexopt/baseline.prof", "dexopt/baseline.profm", file)
+    val written = writer.deviceAllowsProfileInstallerAotWrites() && writer.read().transcodeIfNeeded().write()
+    val zip = ByteArrayOutputStream()
+    if (written) ZipOutputStream(zip).use { it.putNextEntry(ZipEntry("primary.prof")); it.write(file.readBytes()); it.closeEntry() }
+    file.delete()
+    zip.toByteArray().takeIf { it.isNotEmpty() }
+} catch (e: Exception) {
+    Log.w("Orchard", "No profile", e)
+    null
 }
 
 /** The installation has closed the launcher; brings it back where Android allows that. As the default launcher it returns by itself. */
