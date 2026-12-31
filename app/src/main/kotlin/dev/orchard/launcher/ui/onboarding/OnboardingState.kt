@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.onboarding
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -10,10 +9,12 @@ import androidx.compose.runtime.setValue
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
+import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.model.UiSound
 import kotlinx.coroutines.launch
 
@@ -27,16 +28,21 @@ enum class OnboardingStep(val title: String, val text: String) {
         "Make Orchard Your Home Screen",
         "See it when your TV turns on, and whenever you press the Home button.",
     ),
+    Speed(
+        "Make Orchard Faster",
+        "This installs Orchard again, compiled for your TV. Your settings stay.\n" +
+            "Choose Update when Android asks. It closes for about a minute.",
+    ),
     Shortcuts("A Few Shortcuts", "You can find these again in Settings, under Remotes and Buttons."),
 }
 
-enum class OnboardingAction { Next, Finish, AllowTitles, SetAsDefault, HomeButton }
+enum class OnboardingAction { Next, Finish, AllowTitles, SetAsDefault, HomeButton, Optimize, Close }
 
 @Immutable
 data class Choice(val label: String, val action: OnboardingAction)
 
 /** What a step offers. There is always a way on that asks for nothing. */
-fun OnboardingStep.choices(titlesAllowed: Boolean, isHome: Boolean): List<Choice> = when (this) {
+fun OnboardingStep.choices(titlesAllowed: Boolean, isHome: Boolean, working: Boolean = false): List<Choice> = when (this) {
     OnboardingStep.Welcome -> listOf(Choice("Get Started", OnboardingAction.Next), Choice("Set Up Later", OnboardingAction.Finish))
     OnboardingStep.Titles ->
         if (titlesAllowed) listOf(Choice("Continue", OnboardingAction.Next))
@@ -48,12 +54,15 @@ fun OnboardingStep.choices(titlesAllowed: Boolean, isHome: Boolean): List<Choice
             Choice("Take Over the Home Button", OnboardingAction.HomeButton),
             Choice("Not Now", OnboardingAction.Next),
         )
+    OnboardingStep.Speed ->
+        if (working) listOf(Choice("Preparing…", OnboardingAction.Optimize))
+        else listOf(Choice("Optimize Now", OnboardingAction.Optimize), Choice("Not Now", OnboardingAction.Close))
     OnboardingStep.Shortcuts -> listOf(Choice("Start Using Orchard", OnboardingAction.Finish))
 }
 
 /** First run: a few pages side by side, one visible at a time. */
 @Stable
-class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : KeyTarget {
+class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry, only: List<OnboardingStep>? = null) : KeyTarget {
     private val system = launcher.services.system
     var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
         private set
@@ -63,13 +72,13 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
         private set
 
     /** Leaves out what has been settled already, for instance from a computer. */
-    val steps = OnboardingStep.entries.filterNot { it == OnboardingStep.Titles && titlesAllowed || it == OnboardingStep.Home && isHome }
+    val steps = only ?: OnboardingStep.entries.filterNot { it == OnboardingStep.Speed || it == OnboardingStep.Titles && titlesAllowed || it == OnboardingStep.Home && isHome }
 
     private var index by mutableIntStateOf(0)
     val step: OnboardingStep get() = steps[index]
 
     /** Which page is in the middle of the screen; fractions while sliding. */
-    val position = Animatable(0f)
+    val position = Moving(0f)
 
     var focus by mutableIntStateOf(0)
         private set
@@ -79,7 +88,19 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
     /** The user was sent to one of Android's screens from this step. */
     private var asked: OnboardingStep? = null
 
-    val choices: List<Choice> get() = step.choices(titlesAllowed, isHome)
+    /** The launcher is being packed up to be installed again. */
+    var working by mutableStateOf(false)
+        private set
+
+    val choices: List<Choice> get() = step.choices(titlesAllowed, isHome, working)
+
+    suspend fun followOptimizer(): Nothing = launcher.services.optimizer.state.collect {
+        val before = working
+        working = it == OptimizerState.Working
+        focus = focus.coerceAtMost(choices.lastIndex)
+        // Called off or refused; Settings says what can be done about it.
+        if (before && !working) launcher.close(entry)
+    }
 
     suspend fun followAccess(): Nothing = launcher.services.shelf.hasAccess.collect {
         titlesAllowed = it
@@ -115,6 +136,8 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
                 launcher.services.settings.update { it.copy(onboardingDone = true) }
                 launcher.close(entry)
             }
+            OnboardingAction.Optimize -> launcher.services.optimizer.start()
+            OnboardingAction.Close -> launcher.close(entry)
             OnboardingAction.AllowTitles -> {
                 asked = step
                 system.requestTvListingsPermission()
@@ -149,7 +172,7 @@ class OnboardingState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
                 true
             }
             key == TvKey.Back -> {
-                if (phase == KeyPhase.Click) go(-1)
+                if (phase == KeyPhase.Click) if (step == OnboardingStep.Speed) launcher.close(entry) else go(-1)
                 true
             }
             else -> true

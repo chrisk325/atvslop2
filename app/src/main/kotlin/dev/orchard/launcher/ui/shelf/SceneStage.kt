@@ -1,10 +1,10 @@
 package dev.orchard.launcher.ui.shelf
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Movement
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.model.SceneArt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -18,10 +18,10 @@ import kotlinx.coroutines.launch
 internal class SceneStage(private val scope: CoroutineScope) {
     @Stable
     class Layer(val art: SceneArt, drifts: Boolean) {
-        val alpha = Animatable(0f)
+        val alpha = Moving(0f)
 
         /** 0..1: how far the slow drift that follows the artwork's arrival has come. */
-        val drift = Animatable(if (drifts) 0f else 1f)
+        val drift = Moving(if (drifts) 0f else 1f)
     }
 
     val layers = mutableStateListOf<Layer>()
@@ -53,7 +53,7 @@ internal class SceneStage(private val scope: CoroutineScope) {
         current = layer.art
         layers += layer
         fade(layer, 1f)
-        scope.launch { layer.drift.animateTo(1f, tween(DRIFT_MS, easing = Motion.EaseOut)) }
+        if (layer.drift.value < 1f) layer.drift.moveTo(1f, Settling, scope)
     }
 
     private fun fade(layer: Layer, to: Float) {
@@ -67,6 +67,8 @@ internal class SceneStage(private val scope: CoroutineScope) {
 
     companion object {
         const val MAX_LAYERS = 3
-        private const val DRIFT_MS = 2200
+
+        /** Every frame of it paints the whole screen, so it does not linger. */
+        private val Settling = Movement.Timed(1600, Motion.EaseOut)
     }
 }

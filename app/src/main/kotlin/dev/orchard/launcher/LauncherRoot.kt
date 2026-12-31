@@ -6,21 +6,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.design.LocalGlassSource
 import dev.orchard.launcher.design.LocalGlassTier
 import dev.orchard.launcher.design.LocalScreenGrabber
 import dev.orchard.launcher.design.LocalTileStyle
+import dev.orchard.launcher.design.LocalTypesetter
 import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.ScreenGrabber
 import dev.orchard.launcher.design.TileStyle
 import dev.orchard.launcher.design.TvCanvas
+import dev.orchard.launcher.design.Typesetter
 import dev.orchard.launcher.design.drawBlurred
 import dev.orchard.launcher.input.LocalFocusHint
 import dev.orchard.launcher.ui.home.HomeScreen
@@ -46,8 +51,13 @@ import kotlinx.coroutines.launch
 fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: GlassTier) {
     val settings = launcher.settings
     val tileStyle = remember(settings.iconTilt, settings.reduceMotion) { TileStyle(tilt = settings.iconTilt && !settings.reduceMotion) }
+    val context = LocalContext.current.applicationContext
     TvCanvas {
+        val density = LocalDensity.current
+        val typesetter = remember(density) { Typesetter(context, density) }
+        SideEffect { launcher.typesetter = typesetter }
         CompositionLocalProvider(
+            LocalTypesetter provides typesetter,
             LocalFocusHint provides launcher.hint,
             LocalGlassTier provides glassTier,
             LocalTileStyle provides tileStyle,
@@ -57,6 +67,7 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
             LaunchedEffect(launcher.ready) {
                 if (launcher.ready && !launcher.settings.onboardingDone && launcher.topOverlay == null) launcher.open(Overlay.Onboarding)
             }
+            LaunchedEffect(launcher.ready, launcher.settings.onboardingDone) { if (launcher.ready && launcher.settings.onboardingDone) launcher.offerToOptimize() }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 Box(Modifier.fillMaxSize().graphicsLayer {
                     val zoom = launcher.launchProgress.value
@@ -94,7 +105,7 @@ private fun OverlayLayer(launcher: LauncherState, entry: OverlayEntry, grabber: 
         if (entry.overlay.backdrop != OverlayBackdrop.Opaque) launch { entry.frozen.capture(grabber) }
     }
     LaunchedEffect(entry.closing) {
-        val slow = entry.overlay == Overlay.Screensaver
+        val slow = entry.overlay == Overlay.Screensaver || entry.overlay == Overlay.Optimize
         if (entry.closing) {
             entry.presence.animateTo(0f, if (slow) Motion.fade(500) else Motion.panelOut())
             launcher.remove(entry)

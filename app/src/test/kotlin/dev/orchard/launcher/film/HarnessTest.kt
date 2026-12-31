@@ -13,6 +13,8 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import dev.orchard.launcher.design.*
 import dev.orchard.launcher.fake.*
 import org.junit.Assert.assertEquals
@@ -35,6 +37,9 @@ class HarnessTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             TvCanvas {
+                val density = LocalDensity.current
+                val typesetter = Typesetter(LocalContext.current, density)
+                CompositionLocalProvider(LocalTypesetter provides typesetter) {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) { drawTile(scene.asImageBitmap()) }
                     val apps = FakeWorld.catalogue
@@ -43,6 +48,7 @@ class HarnessTest {
                         Box(Modifier.offset(40.dp, y.dp).size(1840.dp, 256.dp).glass(56.dp, { Offset(40f, y.toFloat()) }, source = source, tier = tier))
                         for (i in 0 until 5) AppTile(apps[i + row * 5].art.tile, apps[i + row * 5].label, focused = i == 1, 320.dp, 192.dp, Modifier.offset((80 + i * 360).dp, (y + 32).dp))
                     }
+                }
                 }
             }
         }

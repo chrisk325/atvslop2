@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.orchard.launcher.LauncherState
-import dev.orchard.launcher.design.TvText
+import dev.orchard.launcher.design.TvLine
 import dev.orchard.launcher.design.TvType
 
 /** The highlighted app's titles. Drawn above [ShelfBackground], below the Dock. */
@@ -70,8 +70,8 @@ private fun TitleRow(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row: R
         translationX = -slot.outX * (1f - slot.stay.value) * LEAVE_TRAVEL.dp.toPx()
         translationY = (bottom - row.height + shift).dp.toPx()
     }) {
-        TvText(
-            row.title, HeaderStyle,
+        TvLine(
+            row.title, HeaderStyle, HEADER_WIDTH,
             Modifier.offset(ShelfMetrics.SafeX.dp, -ShelfMetrics.HeaderRise.dp).arriving(slot, 0f),
         )
         Box(Modifier.graphicsLayer { translationX = (ShelfMetrics.SafeX - row.scroll.value).dp.toPx() }) {
@@ -102,4 +102,5 @@ internal fun <T> Modifier.arriving(slot: Swap.Slot<T>, index: Float, travel: Flo
 /** Rows that focus has passed only drift a little: the next title's description is right above them. */
 private const val PASSED_TRAVEL = 150f
 private const val LEAVE_TRAVEL = 40f
-private val HeaderStyle = TvType.Callout.copy(fontWeight = FontWeight.SemiBold)
+internal const val HEADER_WIDTH = 1200f
+internal val HeaderStyle = TvType.Callout.copy(fontWeight = FontWeight.SemiBold)

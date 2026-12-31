@@ -31,28 +31,26 @@ import coil3.toBitmap
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.toGpu
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.ArtworkLoader
+import dev.orchard.launcher.model.KnownLogo
 import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.Wallpaper
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Loads artwork with Coil, then cuts it to size and moves it to graphics memory itself, so drawing it is one plain quad. */
 class CoilArtworkLoader(
     private val context: Context,
-    /** Two at a time: more decodes in parallel would steal frames from the animation they are for. */
-    private val work: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(2),
+    private val work: CoroutineDispatcher = Quiet,
 ) : ArtworkLoader {
     private val scope = CoroutineScope(SupervisorJob() + work)
 
@@ -71,6 +69,7 @@ class CoilArtworkLoader(
     }
     private val scenes = LruCache<String, SceneArt>(SCENES)
     private val logos = LruCache<String, Logo>(LOGOS)
+    private val stored = LogoStore(context)
 
     /** The chosen wallpaper as it is behind the Dock, and one more for trying out another blur in Settings. */
     private val soft = LruCache<String, SceneArt>(2)
@@ -118,6 +117,17 @@ class CoilArtworkLoader(
         }
     }
 
+    override fun cachedCard(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap? = thumbnails[cardKey(uri, width, height, corner, shaded)]
+
+    override suspend fun card(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap? {
+        val key = cardKey(uri, width, height, corner, shaded)
+        return thumbnails[key] ?: shared(key) {
+            thumbnails[key] ?: decode(uri, width, height)?.let { source ->
+                CardPainter.finish(crop(source, width, height, focusY(source, width, height)), corner.toFloat(), shaded).toGpu().also { thumbnails.put(key, it) }
+            }
+        }
+    }
+
     override suspend fun scene(uri: String): SceneArt? = scenes[uri] ?: shared("scene:$uri") {
         scenes[uri] ?: (sharper(uri)?.let { decode(it, SCENE_WIDTH, SCENE_HEIGHT) } ?: decode(uri, SCENE_WIDTH, SCENE_HEIGHT))?.let { source ->
             // Small sources stay small: the GPU scales them up just as well, and they are blurred less by one pass than by two.
@@ -146,26 +156,28 @@ class CoilArtworkLoader(
 
     override val wallpapers: List<Wallpaper> = Picture.all.map { it.wallpaper }
 
-    override suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt {
+    override suspend fun softWallpaper(id: String, blur: Int): SceneArt {
         val key = "soft:$blur:$id"
         soft[key]?.let { return it }
         val sharp = wallpaper(id)
         return shared<SceneArt>(key) {
             soft[key] ?: Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).toGpu().let { picture ->
-                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == BackgroundBlur.Off) picture else sharp.blurred)
+                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred)
             }.also { soft.put(key, it) }
         } ?: sharp
     }
 
     override suspend fun logo(app: AppInfo): ImageBitmap? {
-        // An app update can bring a new logo, and always a new tile.
-        logos[app.id]?.let { if (it.tile === app.art.tile) return it.image }
+        cachedLogo(app)?.let { return it.image }
         val image = shared("logo:${app.id}") {
-            if (LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap())) null else artOf(app)?.let(LogoPainter::lift)?.toGpu()
+            stored.logo(app.id) { if (LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap())) null else artOf(app)?.let(LogoPainter::lift) }?.toGpu()
         }
         logos.put(app.id, Logo(app.art.tile, image))
         return image
     }
+
+    // An app update can bring a new logo, and always a new tile.
+    override fun cachedLogo(app: AppInfo): KnownLogo? = logos[app.id]?.takeIf { it.tile === app.art.tile }?.known
 
     private fun artOf(app: AppInfo): Drawable? {
         val packages = context.packageManager
@@ -265,7 +277,9 @@ class CoilArtworkLoader(
         .build()
 
     /** [image] is null for an app whose icon only works as a whole; that is worth remembering too. */
-    private class Logo(val tile: ImageBitmap, val image: ImageBitmap?)
+    private class Logo(val tile: ImageBitmap, val image: ImageBitmap?) {
+        val known = KnownLogo(image)
+    }
 
     internal companion object {
         private const val THUMBNAIL_BYTES = 24 * 1024 * 1024
@@ -275,8 +289,10 @@ class CoilArtworkLoader(
         private const val SCENE_HEIGHT = 720
         private const val RETRY_MS = 20_000L
 
-        private const val LOGOS = 8
+        /** As many as the Dock holds, and one to come. */
+        private const val LOGOS = 9
 
+        private fun cardKey(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean) = "$width/$height/$corner/$shaded/$uri"
         private fun thumbnailKey(uri: String, width: Int, height: Int) = "$width/$height/$uri"
 
         /** Faces and titles sit in the upper half of a poster; cutting a wide strip from its middle would lose them. */

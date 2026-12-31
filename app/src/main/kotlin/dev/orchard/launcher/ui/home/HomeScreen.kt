@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.home
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -23,6 +22,7 @@ import androidx.compose.ui.zIndex
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.ui.shelf.ShelfBackground
 import dev.orchard.launcher.ui.shelf.ShelfState
@@ -66,7 +66,7 @@ private fun HomePage(home: HomeState, shelf: ShelfState) {
 @Composable
 private fun DockPane(home: HomeState, shelf: ShelfState) {
     val geometry = home.geometry
-    val shown = remember { Animatable(if (home.hasDock) 1f else 0f) }
+    val shown = remember { Moving(if (home.hasDock) 1f else 0f) }
     LaunchedEffect(home.hasDock) { shown.animateTo(if (home.hasDock) 1f else 0f, Motion.fade()) }
     val present by remember { derivedStateOf { home.hasDock || shown.value > 0f } }
     if (!present) return

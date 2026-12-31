@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
 import android.view.Window
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +51,7 @@ class FrozenScreen(private val fallback: GlassSource) : GlassSource {
         private set
 
     /** How far the photo has dissolved in, on top of the overlay's own progress. */
-    val reveal = Animatable(0f)
+    val reveal = Moving(0f)
 
     suspend fun capture(grabber: ScreenGrabber, blurOn: kotlin.coroutines.CoroutineContext = Dispatchers.Default) {
         val shot = grabber.grab(Blur.WIDTH * 2, Blur.HEIGHT * 2) ?: return

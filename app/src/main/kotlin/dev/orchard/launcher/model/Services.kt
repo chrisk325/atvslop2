@@ -59,6 +59,15 @@ interface ArtworkLoader {
     /** The same thumbnail if it is already in memory; lets a tile draw it on its first frame. */
     fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap?
 
+    /**
+     * Artwork finished as a title's card: with round corners of [corner] px, light on its edge and, if [shaded], a shade
+     * to read its progress on.
+     */
+    suspend fun card(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap?
+
+    /** The same card if it is already in memory. */
+    fun cachedCard(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap?
+
     /** Full-screen artwork with its blurred copy. */
     suspend fun scene(uri: String): SceneArt?
 
@@ -70,12 +79,18 @@ interface ArtworkLoader {
 
     val wallpapers: List<Wallpaper>
 
-    /** The same wallpaper as it is behind the Dock: out of focus by [blur], and never too bright for a white logo. */
-    suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt
+    /** The same wallpaper as it is behind the Dock: out of focus by [blur] (see [BlurAmount]), and never too bright for a white logo. */
+    suspend fun softWallpaper(id: String, blur: Int): SceneArt
 
     /** An app's logo by itself, to stand on a wallpaper. Null if its icon only works as a whole. */
     suspend fun logo(app: AppInfo): ImageBitmap?
+
+    /** Whether [logo] would return at once, and what. */
+    fun cachedLogo(app: AppInfo): KnownLogo?
 }
+
+/** [image] is null for an app whose icon only works as a whole. */
+class KnownLogo(val image: ImageBitmap?)
 
 class Wallpaper(val id: String, val name: String, val group: Group = Group.Original, val credit: String = "") {
     enum class Group(val title: String) { Nature("Nature"), Space("Space"), Original("Orchard Originals") }
@@ -147,6 +162,34 @@ interface SystemActions {
     fun playSound(sound: UiSound)
 }
 
+enum class OptimizerState {
+    /** Still being found out. */
+    Unknown,
+
+    /** This Android compiles apps when it likes and nothing can be done about it. */
+    Unsupported,
+    Needed, Working,
+
+    /** The installation did not go through. */
+    Failed,
+
+    /** It did, and Android left the code as it was. */
+    Refused,
+    Optimized,
+}
+
+/** Has the launcher compiled for this very TV, which makes everything it does several times faster to work out. */
+interface Optimizer {
+    val state: StateFlow<OptimizerState>
+
+    /** This version has been offered to the user before. */
+    val offered: Boolean
+    fun markOffered()
+
+    /** Closes the launcher for a moment if all goes well, after Android has asked the user. */
+    fun start()
+}
+
 enum class NetworkState { Offline, Wifi, Ethernet }
 
 enum class UiSound { Move, Select, Edge }
@@ -161,4 +204,6 @@ class LauncherServices(
     val recents: RecentsSource,
     val nowPlaying: NowPlayingSource,
     val system: SystemActions,
+    val weather: WeatherSource,
+    val optimizer: Optimizer,
 )

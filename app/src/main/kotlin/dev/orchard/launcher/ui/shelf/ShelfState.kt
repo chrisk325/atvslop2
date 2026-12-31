@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.shelf
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -13,23 +12,29 @@ import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
+import dev.orchard.launcher.data.Quiet
 import dev.orchard.launcher.design.GlassSource
+import dev.orchard.launcher.design.LABEL_OVERHANG
+import dev.orchard.launcher.design.LabelStyle
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.ShelfAspect
 import dev.orchard.launcher.model.ShelfContent
+import dev.orchard.launcher.model.ShelfItem
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The Top Shelf: artwork behind Home, and the highlighted Dock app's titles above the Dock.
@@ -74,7 +79,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
     internal val focusedCard: CardState? by derivedStateOf { if (entered) page?.row?.focused else null }
 
     /** 0..1: the shade behind the titles; apps without any need none behind their logo. */
-    internal val titlesShade = Animatable(0f)
+    internal val titlesShade = Moving(0f)
 
     /** px per canvas point, as laid out. */
     internal var density = 1f
@@ -161,7 +166,9 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         val card = page.row?.focused ?: return services.system.requestTvListingsPermission()
         // The screen-sized artwork is usually on stage already and stays sharp while the card grows.
         val sharp = titleScene?.takeIf { it.key == stage.current?.key && card.item.aspect == ShelfAspect.Wide }?.sharp
-        launcher.openTitle(card.item, sharp ?: card.art, rectOf(card), ShelfMetrics.CardCorner * density * scaleOf(card), card.motion.press.value)
+        launcher.openTitle(
+            card.item, sharp ?: card.art, rectOf(card), ShelfMetrics.CardCorner * density * scaleOf(card), card.motion.press.value, rounded = sharp == null,
+        )
     }
 
     private fun openMenu(page: ShelfPage) {
@@ -215,7 +222,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private fun shadeTitles(on: Boolean) {
         val target = if (on) 1f else 0f
-        if (titlesShade.targetValue != target) scope.launch { titlesShade.animateTo(target, Motion.dissolve()) }
+        if (titlesShade.targetValue != target) titlesShade.moveTo(target, Motion.dissolve(), scope)
     }
 
     /** With Reduce Motion things fade in place. */
@@ -233,7 +240,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private sealed interface Scene {
         data class Title(val uri: String) : Scene
-        data class Wallpaper(val id: String, val blur: BackgroundBlur) : Scene
+        data class Wallpaper(val id: String, val blur: Int) : Scene
     }
 
     private var scene: Scene? = null
@@ -292,22 +299,32 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
             if (settings.dynamicBackground) for (step in intArrayOf(1, -1)) row.cards.getOrNull(row.index + step)?.item?.artUri?.let { services.artwork.scene(it) }
             return
         }
-        if (settings.dynamicBackground) row?.focused?.item?.artUri?.let { services.artwork.scene(it) }
         val dock = launcher.layout.dock
         val here = dock.indexOf(app?.id)
         if (here < 0) return
-        for (step in intArrayOf(1, -1)) {
-            val beside = dock.getOrNull(here + step)?.let { launcher.app(it) } ?: continue
-            val items = shelves[beside.packageName]?.rows?.firstOrNull { it.items.isNotEmpty() }?.items
-            if (items == null) {
-                services.artwork.logo(beside)
-                continue
+        val names = launcher.home.names
+        val nameWidth = launcher.home.icons.iconWidth + LABEL_OVERHANG
+        launcher.typesetter?.let { typesetter -> withContext(Quiet) { names.forEach { typesetter.line(it, LabelStyle, nameWidth) } } }
+        // Then the rest of the Dock, nearest first, so that running along it finds everything ready.
+        for (place in dock.indices.sortedBy { abs(it - here) }) {
+            if (place == here) continue
+            val beside = launcher.app(dock[place]) ?: continue
+            val first = shelves[beside.packageName]?.rows?.firstOrNull { it.items.isNotEmpty() }
+            if (first == null) services.artwork.logo(beside)
+            else {
+                launcher.typesetter?.let { typesetter -> withContext(Quiet) { typesetter.line(first.title, HeaderStyle, HEADER_WIDTH) } }
+                loadCards(first.items.take(CARDS_IN_VIEW), ShelfMetrics.rowHeight(first.items))
             }
-            val height = ShelfMetrics.rowHeight(items)
-            for (item in items.take(CARDS_IN_VIEW)) {
-                val width = ShelfMetrics.pixels(ShelfMetrics.cardWidth(item, height), density)
-                item.artUri?.let { services.artwork.thumbnail(it, width, ShelfMetrics.pixels(height, density)) }
-            }
+        }
+        if (settings.dynamicBackground) row?.focused?.item?.artUri?.let { services.artwork.scene(it) }
+    }
+
+    private suspend fun loadCards(items: List<ShelfItem>, height: Float) {
+        launcher.typesetter?.let { typesetter -> withContext(Quiet) { prepareText(typesetter, items, height) } }
+        for (item in items) {
+            val uri = item.artUri ?: continue
+            val cut = CardCut(ShelfMetrics.cardWidth(item, height), height, density, shaded = item.progress != null)
+            services.artwork.card(uri, cut.width, cut.height, cut.corner, cut.shaded)
         }
     }
 

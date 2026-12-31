@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.home
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -28,6 +27,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.design.GlassTint
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
@@ -51,7 +51,7 @@ private enum class HintSet(vararg val hints: Hint) {
 internal fun EditHints(home: HomeState) {
     val present by remember(home) { derivedStateOf { home.editing || home.wobble.value > 0f } }
     if (!present) return
-    val slide = remember { Animatable(0f) }
+    val slide = remember { Moving(0f) }
     LaunchedEffect(home.editing) { slide.animateTo(if (home.editing) 1f else 0f, if (home.editing) Motion.panelIn() else Motion.panelOut()) }
     val drop = { (1f - slide.value) * 96f }
     val x = (Tv.CanvasWidth - WIDTH) / 2f
@@ -77,7 +77,7 @@ internal fun EditHints(home: HomeState) {
 
 @Composable
 private fun HintRow(set: HintSet, shown: Boolean) {
-    val alpha = remember { Animatable(if (shown) 1f else 0f) }
+    val alpha = remember { Moving(if (shown) 1f else 0f) }
     LaunchedEffect(shown) {
         // One set leaves before the next arrives: two lines of text on top of each other cannot be read.
         if (shown && alpha.value < 1f) delay(90)

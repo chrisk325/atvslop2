@@ -289,7 +289,7 @@ class TvShelfSourceTest {
             video(channel, "Peaks", "https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         }
         eventually("rows") { source.shelves.value.keys == setOf(NUVIO, SMARTTUBE, TIZENTUBE) }
-        assertEquals(SmartTubeState.Sharing, source.smartTube.value)
+        eventually("told so right after") { source.smartTube.value == SmartTubeState.Sharing }
         assertEquals(1, asked().size)
     }
 

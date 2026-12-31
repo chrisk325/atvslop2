@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.settings
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,10 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 
 @Stable
 private class Slide<T>(val value: T, shown: Float) {
-    val shown = Animatable(shown)
+    val shown = Moving(shown)
 }
 
 /**

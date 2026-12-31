@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -23,20 +23,18 @@ import dev.orchard.launcher.design.TvColors
 /** `play.fill`: a triangle with softly rounded corners, optically centred. */
 @Composable
 internal fun PlayGlyph(side: Dp) {
-    // Cached: a card's light moving across it draws its badges again as well.
-    Spacer(Modifier.size(side).drawWithCache {
-        val path = Path().apply {
-            moveTo(size.width * 0.24f, size.height * 0.18f)
-            lineTo(size.width * 0.86f, size.height * 0.5f)
-            lineTo(size.width * 0.24f, size.height * 0.82f)
-            close()
-        }
-        val outline = Stroke(size.minDimension * 0.16f, join = StrokeJoin.Round)
-        onDrawBehind {
-            drawPath(path, TvColors.Label)
-            drawPath(path, TvColors.Label, style = outline)
-        }
-    })
+    Spacer(Modifier.size(side).drawBehind { drawPlay(size.width) })
+}
+
+internal fun DrawScope.drawPlay(side: Float) {
+    val path = Path().apply {
+        moveTo(side * 0.24f, side * 0.18f)
+        lineTo(side * 0.86f, side * 0.5f)
+        lineTo(side * 0.24f, side * 0.82f)
+        close()
+    }
+    drawPath(path, TvColors.Label)
+    drawPath(path, TvColors.Label, style = Stroke(side * 0.16f, join = StrokeJoin.Round))
 }
 
 /** `play.rectangle.on.rectangle`: a stack of titles. */

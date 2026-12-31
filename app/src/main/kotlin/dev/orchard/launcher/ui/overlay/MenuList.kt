@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.overlay
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -38,6 +37,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
@@ -165,8 +165,8 @@ internal class MenuStack(root: MenuPage, private val onActivate: () -> Unit = {}
 /** The rows of [page] with one white highlight that slides between them. */
 @Composable
 internal fun MenuList(page: MenuPage, index: Int, pressed: Boolean, width: Float, modifier: Modifier = Modifier) {
-    val highlight = remember(page) { Animatable(page.rowTops[index.coerceIn(page.rowTops.indices)]) }
-    val press = remember { Animatable(0f) }
+    val highlight = remember(page) { Moving(page.rowTops[index.coerceIn(page.rowTops.indices)]) }
+    val press = remember { Moving(0f) }
     LaunchedEffect(page, index) { highlight.animateTo(page.rowTops[index.coerceIn(page.rowTops.indices)], Motion.focusIn()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
 

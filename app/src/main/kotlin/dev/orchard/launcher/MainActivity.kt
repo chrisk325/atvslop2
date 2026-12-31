@@ -7,10 +7,12 @@ import android.view.KeyEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import dev.orchard.launcher.design.WindowGrabber
 import dev.orchard.launcher.input.KeyRouter
 import dev.orchard.launcher.input.SpareButtons
+import dev.orchard.launcher.system.HomeKeyService
 import dev.orchard.launcher.system.HomeRequest
 import dev.orchard.launcher.system.HomeRequests
 import dev.orchard.launcher.system.PerformanceGovernor
@@ -40,6 +42,8 @@ class MainActivity : ComponentActivity() {
         governor = app.governor
         window.setFormat(PixelFormat.OPAQUE)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        typing(false)
+        launcher.onTyping = ::typing
         requestSmoothestMode(window)
         val grabber = WindowGrabber(window)
         setContent { LauncherRoot(launcher, grabber, governor.tier(launcher.settings.glass)) }
@@ -71,7 +75,24 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) learner(event.keyCode)
             return true
         }
-        return if (!launcher.textInputActive && keys.dispatch(event)) true else super.dispatchKeyEvent(event)
+        if (launcher.textInputActive || !keys.dispatch(event)) return super.dispatchKeyEvent(event)
+        // Compose would only look at what the button changed after the next frame.
+        Snapshot.sendApplyNotifications()
+        return true
+    }
+
+    /**
+     * Every press makes a detour through the on-screen keyboard's process first, which on a slow TV can take longer than
+     * a frame. While nothing is being typed the window therefore says it has no use for a keyboard.
+     */
+    private fun typing(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        if (on) window.clearFlags(flag) else window.addFlags(flag)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        HomeKeyService.launcherInFront(true)
     }
 
     override fun onResume() {
@@ -94,6 +115,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         wasAway = true
+        HomeKeyService.launcherInFront(false)
         super.onStop()
     }
 

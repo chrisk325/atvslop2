@@ -1,7 +1,5 @@
 package dev.orchard.launcher.ui.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -20,8 +18,11 @@ import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayBackdrop
+import dev.orchard.launcher.data.Quiet
 import dev.orchard.launcher.design.IconGrid
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Movement
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
@@ -32,15 +33,14 @@ import dev.orchard.launcher.model.GridNode
 import dev.orchard.launcher.model.UiSound
 import dev.orchard.launcher.model.addToFolder
 import dev.orchard.launcher.model.createFolder
-import kotlinx.coroutines.Dispatchers
+import java.util.UUID
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.UUID
-import kotlin.math.abs
 
 /**
  * Where focus is on Home, how far the page has scrolled, and edit mode.
@@ -51,10 +51,10 @@ import kotlin.math.abs
 @Stable
 class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** 0 = the Dock rests at the bottom under the Top Shelf; 1 = the shelf fills the screen and the Dock is gone. */
-    val immersion = Animatable(0f)
+    val immersion = Moving(0f)
 
     /** Page scroll in canvas points; 0 = Dock at rest. */
-    val scroll = Animatable(0f)
+    val scroll = Moving(0f)
 
     /** 0 at the Dock .. 1 once the first grid row has focus. Drives the background's blur and the shelf sliding away. */
     val depth: Float get() = (scroll.value / geometry.firstScroll(hasDock)).coerceIn(0f, 1f)
@@ -94,17 +94,20 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     internal val hasDock: Boolean by derivedStateOf { map.dock.isNotEmpty() || editing }
 
     /** 0..1 as icons first appear after boot. */
-    internal val arrival = Animatable(0f)
+    internal val arrival = Moving(0f)
     private var arrived = false
 
     /** How strongly icons wobble, and the clock they all wobble to; it only runs while they do. */
-    internal val wobble = Animatable(0f)
+    internal val wobble = Moving(0f)
     internal val clock = mutableFloatStateOf(0f)
     private var clockJob: Job? = null
 
     /** Composed tiles, including those that are shrinking away. */
     internal val composed = mutableStateListOf<HomeTile>()
     private val tiles = HashMap<String, HomeTile>()
+
+    /** What stands under the tiles when they have the focus. */
+    internal val names: List<String> get() = tiles.values.map { it.label }
 
     /** The arrangement the tiles were last sent to. */
     private var shown = HomeMap.Empty
@@ -234,7 +237,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     /** Brings everything that depends on focus in line with it: the tiles' states, the page and the Top Shelf. */
-    private fun settle(spec: FiniteAnimationSpec<Offset>, held: Boolean = false, snap: Boolean = false) {
+    private fun settle(spec: Movement, held: Boolean = false, snap: Boolean = false) {
         val focus = focusKey.takeIf { !immersed }
         for (tile in tiles.values) {
             tile.focused = tile.key == focus
@@ -247,7 +250,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         if (to != scrollTarget || snap) {
             scrollTarget = to
             // A held direction outruns the page's usual spring; a stiffer one keeps the focused row on screen.
-            launcher.scope.launch { if (snap) scroll.snapTo(to) else scroll.animateTo(to, if (held) Motion.fastPage() else Motion.page()) }
+            if (snap) scroll.snapTo(to) else scroll.moveTo(to, if (held) Motion.fastPage() else Motion.page(), launcher.scope)
         }
         if (slot.row == 0) highlight(shown.dock.getOrNull(slot.column)?.id)
         else if (!editing && highlighted?.id !in shown.dock.map { it.id }) highlight(shown.dock.firstOrNull()?.id)
@@ -307,7 +310,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         launcher.shelf.enter()
         immersed = true
         settle(Motion.scroll())
-        launcher.scope.launch { immersion.animateTo(1f, Motion.scroll()) }
+        immersion.moveTo(1f, Motion.scroll(), launcher.scope)
         return true
     }
 
@@ -316,7 +319,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         launcher.shelf.exit()
         immersed = false
         settle(Motion.scroll())
-        launcher.scope.launch { immersion.animateTo(0f, Motion.scroll()) }
+        immersion.moveTo(0f, Motion.scroll(), launcher.scope)
     }
 
     // endregion
@@ -539,7 +542,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     /** Dissolves a folder's picture into one of [icons]; apps that are still flying in land on it first. */
     private suspend fun repaint(tile: HomeTile, icons: List<ImageBitmap>, landing: Boolean) {
-        val image = withContext(Dispatchers.Default) { FolderArt.bake(icons) }
+        val image = withContext(Quiet) { FolderArt.bake(icons) }
         if (tile.baked !== icons) return
         if (!arrived || tile !in composed) {
             tile.swap.snapTo(1f)
@@ -595,14 +598,18 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         return geometry.place(shown.slotOf(key) ?: slot, hasDock, dockFocused = slot.row == 0 && !immersed && target == null)
     }
 
-    private fun send(tile: HomeTile, to: Offset, spec: FiniteAnimationSpec<Offset>, snap: Boolean) {
+    private fun send(tile: HomeTile, to: Offset, spec: Movement, snap: Boolean) {
         if (tile.target == to) return
         val jump = snap || tile !in composed
         if (!jump && tile.key != carried && abs(to.y - tile.target.y) > icons.iconHeight / 2f) tile.crossing = true
         tile.target = to
-        launcher.scope.launch {
-            if (jump) tile.position.snapTo(to) else tile.position.animateTo(to, spec)
-            tile.crossing = false
+        when {
+            jump -> { tile.position.snapTo(to); tile.crossing = false }
+            tile.crossing -> launcher.scope.launch {
+                tile.position.animateTo(to, spec)
+                tile.crossing = false
+            }
+            else -> tile.position.moveTo(to, spec, launcher.scope)
         }
     }
 

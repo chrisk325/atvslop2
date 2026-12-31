@@ -10,6 +10,7 @@ import android.media.session.PlaybackState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.scale
+import dev.orchard.launcher.data.Quiet
 import dev.orchard.launcher.design.toGpu
 import dev.orchard.launcher.model.ArtworkLoader
 import dev.orchard.launcher.model.NowPlaying
@@ -149,7 +150,7 @@ class MediaSessionNowPlaying(
             art = null
             artJob?.cancel()
             if (key != null) artJob = scope.launch {
-                art = (if (picture != null) withContext(Dispatchers.Default) { picture.thumbnail() } else artwork.thumbnail(link!!, ART_SIZE, ART_SIZE)) ?: return@launch
+                art = (if (picture != null) withContext(Quiet) { picture.thumbnail() } else artwork.thumbnail(link!!, ART_SIZE, ART_SIZE)) ?: return@launch
                 if (current === this@Watched) publish()
             }
         }

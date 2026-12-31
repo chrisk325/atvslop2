@@ -7,7 +7,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
-import dev.orchard.launcher.model.BackgroundBlur
+import dev.orchard.launcher.model.BlurAmount
 import kotlin.math.pow
 
 /**
@@ -56,15 +56,18 @@ object Blur {
     }
 
     /**
-     * A wallpaper for titles and an app's logo to stand on: as soft as [blur] asks for, and never so bright that a white
+     * A wallpaper for titles and an app's logo to stand on: as soft as [blur] asks for (see [BlurAmount]), and never so bright that a white
      * logo is lost.
      */
-    fun backdrop(wallpaper: Bitmap, blur: BackgroundBlur): Bitmap {
-        val out = when (blur) {
-            BackgroundBlur.Off -> wallpaper.copy(Bitmap.Config.ARGB_8888, true)
-            BackgroundBlur.Light -> bake(wallpaper, radius = 3, saturation = 1.1f, detail = 2)
-            BackgroundBlur.Medium -> bake(wallpaper, radius = 3, saturation = 1.15f)
-            BackgroundBlur.Strong -> bake(wallpaper, radius = 8, saturation = 1.25f)
+    fun backdrop(wallpaper: Bitmap, blur: Int): Bitmap {
+        val steps = blur / BlurAmount.STEP
+        val saturation = 1.07f + 0.0036f * blur
+        // Every step adds 14 points to the blur's width; the slighter it is, the larger the image has to stay.
+        val out = when {
+            blur <= 0 -> wallpaper.copy(Bitmap.Config.ARGB_8888, true)
+            steps <= 1 -> bake(wallpaper, radius = 3, saturation = saturation, detail = 4)
+            steps <= 3 -> bake(wallpaper, radius = steps * 2 - 1, saturation = saturation, detail = 2)
+            else -> bake(wallpaper, radius = steps - 1, saturation = saturation)
         }
         val behind = IntArray(out.width / 2 * (out.height / 3))
         out.getPixels(behind, 0, out.width / 2, out.width / 4, out.height / 6, out.width / 2, out.height / 3)

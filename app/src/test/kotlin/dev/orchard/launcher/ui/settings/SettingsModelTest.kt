@@ -1,7 +1,6 @@
 package dev.orchard.launcher.ui.settings
 
 import android.view.KeyEvent
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.Overlay
@@ -9,6 +8,7 @@ import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.TvKey
+import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
@@ -17,6 +17,7 @@ import dev.orchard.launcher.model.SmartTubeState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,9 +137,55 @@ class SettingsModelTest {
         press(TvKey.Back)
 
         choose("blur")
-        assertEquals("Light", state.top.focusedRow?.id)
-        choose("Strong")
-        assertEquals(BackgroundBlur.Strong, settings.blur)
+        assertEquals("10", state.top.focusedRow?.id)
+        assertEquals("from none to 50 in steps of 5", listOf("Off") + (5..50 step 5).map { "$it" }, state.top.page.rows.map { it.title })
+        choose("35")
+        assertEquals(35, settings.blur)
+        press(TvKey.Back)
+        assertEquals("35", state.top.focusedRow?.value)
+    }
+
+    @Test fun `the weather can be moved to another city`() {
+        choose("appearance"); choose("weather")
+        assertEquals("On", state.top.focusedRow?.value)
+        choose("find")
+        assertTrue(state.typing && launcher.textInputActive)
+        state.findCity(" Spring ")
+        assertFalse(state.typing || launcher.textInputActive)
+        val city = state.top.page.rows.last()
+        assertEquals("Results for “Spring”", state.top.page.sections.last().header)
+        choose(city.id)
+        assertEquals("Oregon, United States", settings.weatherPlace?.region)
+        assertEquals(listOf(city.id), state.top.page.rows.filter { it.checked == true }.map { it.id })
+        press(TvKey.Back)
+        press(TvKey.Select)
+        assertTrue("the city stays, the results do not", state.top.page.sections.size == 2 && state.top.page.rows.any { it.id == city.id })
+        choose("find")
+        state.findCity("Nowhere")
+        assertEquals("No City Found", state.top.page.rows.last().title)
+        world.weather.cities = null
+        choose("find")
+        state.findCity("Spring")
+        assertEquals("No Answer", state.top.page.rows.last().title)
+        choose("here")
+        assertNull(settings.weatherPlace)
+        val before = settings.usesFahrenheit
+        choose("degrees")
+        assertEquals(!before, settings.usesFahrenheit)
+    }
+
+    @Test fun `the launcher offers to have itself compiled, once`() {
+        launcher.scope.launch { state.followOptimizer() }
+        world.optimizer.state.value = OptimizerState.Needed
+        choose("performance")
+        assertEquals("Recommended", state.top.focusedRow?.value)
+        choose("optimize")
+        assertEquals(1, world.optimizer.started)
+        assertNull("nothing to press while it works", state.top.focusedRow?.action)
+        for (state in OptimizerState.entries) {
+            val row = SettingsPages.build(PageId.Performance, facts().copy(optimizer = state)).rows.first()
+            assertEquals("$state", state in listOf(OptimizerState.Needed, OptimizerState.Failed, OptimizerState.Refused), row.action != null)
+        }
     }
 
     @Test fun `apps that share titles can be muted one by one`() {

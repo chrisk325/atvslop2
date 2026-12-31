@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.shelf
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -10,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.TileMotion
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.ArtworkLoader
@@ -35,7 +35,7 @@ internal class ShelfPage(val app: AppInfo, val kind: Kind, private val scope: Co
     val row: RowState? get() = rows.getOrNull(rowIndex)
 
     /** Which row is in place, animated; row n sits at n. */
-    val position = Animatable(0f)
+    val position = Moving(0f)
 
     /** The row focus came from: kept while it slides out, however far away the next one is. */
     private var previous by mutableStateOf<RowState?>(null)
@@ -114,12 +114,12 @@ internal class RowState(val id: String, index: Int, private val scope: Coroutine
     fun placeOf(card: CardState): Float = ((card.left - scrollTarget) / (card.width + ShelfMetrics.CardGap)).coerceIn(0f, 4f)
 
     /** Points scrolled, animated; and where that is heading. */
-    val scroll = Animatable(0f)
+    val scroll = Moving(0f)
     private var scrollTarget by mutableFloatStateOf(0f)
 
     /** Its place among the rows, animated while rows come and go. */
-    val slot = Animatable(index.toFloat())
-    val presence = Animatable(if (appearing) 0f else 1f)
+    val slot = Moving(index.toFloat())
+    val presence = Moving(if (appearing) 0f else 1f)
 
     /** The cards worth composing: those in view or about to be, with enough slack for a held button. */
     val composed: List<CardState> by derivedStateOf {
@@ -129,11 +129,11 @@ internal class RowState(val id: String, index: Int, private val scope: Coroutine
     }
 
     init {
-        if (appearing) scope.launch { presence.animateTo(1f, Motion.fade(320)) }
+        if (appearing) presence.moveTo(1f, Motion.fade(320), scope)
     }
 
     fun moveTo(place: Int) {
-        if (slot.targetValue != place.toFloat()) scope.launch { slot.animateTo(place.toFloat(), Motion.scroll()) }
+        if (slot.targetValue != place.toFloat()) slot.moveTo(place.toFloat(), Motion.scroll(), scope)
     }
 
     fun focus(to: Int) {
@@ -145,7 +145,7 @@ internal class RowState(val id: String, index: Int, private val scope: Coroutine
             card.right > scrollTarget + ShelfMetrics.SafeWidth -> card.right - ShelfMetrics.SafeWidth
             else -> scrollTarget
         }.coerceAtMost(most)
-        if (scroll.targetValue != scrollTarget) scope.launch { scroll.animateTo(scrollTarget, Motion.page()) }
+        if (scroll.targetValue != scrollTarget) scroll.moveTo(scrollTarget, Motion.page(), scope)
     }
 
     fun update(row: ShelfRow, keepFocus: Boolean) {
@@ -191,23 +191,24 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
     var left by mutableFloatStateOf(left)
         private set
     val right: Float get() = left + width
-    val x = Animatable(left)
-    val presence = Animatable(if (appearing) 0f else 1f)
+    val x = Moving(left)
+    val presence = Moving(if (appearing) 0f else 1f)
     val motion = TileMotion()
 
     var art by mutableStateOf<ImageBitmap?>(null)
         private set
     private var artUri: String? = null
+    private var artCut: CardCut? = null
 
     /** The artwork cannot be had: the placeholder says the title instead. */
     var bare by mutableStateOf(item.artUri == null)
         private set
 
     /** 0..1: artwork that was not in memory yet fading over the placeholder. */
-    val reveal = Animatable(1f)
+    val reveal = Moving(1f)
 
     init {
-        if (appearing) scope.launch { presence.animateTo(1f, Motion.focusOut()) }
+        if (appearing) presence.moveTo(1f, Motion.focusOut(), scope)
     }
 
     fun update(item: ShelfItem, left: Float, width: Float) {
@@ -215,29 +216,31 @@ internal class CardState(item: ShelfItem, left: Float, width: Float, private val
         this.item = item
         this.left = left
         this.width = width
-        if (x.targetValue != left) scope.launch { x.animateTo(left, Motion.reflow()) }
+        if (x.targetValue != left) x.moveTo(left, Motion.reflow(), scope)
     }
 
     /** Takes the artwork from memory if it is there, so the card's first frame already has it. False = [load] it. */
-    fun peek(artwork: ArtworkLoader, width: Int, height: Int): Boolean {
+    fun peek(artwork: ArtworkLoader, cut: CardCut): Boolean {
         val uri = item.artUri ?: return true
-        if (uri == artUri) return true
-        art = artwork.cachedThumbnail(uri, width, height) ?: return false
+        if (uri == artUri && cut == artCut) return true
+        art = artwork.cachedCard(uri, cut.width, cut.height, cut.corner, cut.shaded) ?: return false
         artUri = uri
+        artCut = cut
         return true
     }
 
     /** Loads what [peek] did not find. It fades in only if the card is [settled], not still arriving itself. */
-    suspend fun load(artwork: ArtworkLoader, width: Int, height: Int, settled: () -> Boolean) {
+    suspend fun load(artwork: ArtworkLoader, cut: CardCut, settled: () -> Boolean) {
         val uri = item.artUri ?: return
-        if (uri == artUri) return
-        val image = artwork.thumbnail(uri, width, height)
+        if (uri == artUri && cut == artCut) return
+        val image = artwork.card(uri, cut.width, cut.height, cut.corner, cut.shaded)
         bare = image == null && art == null
         if (image == null) return
         val late = art == null && settled()
         if (late) reveal.snapTo(0f)
         art = image
         artUri = uri
+        artCut = cut
         if (late) reveal.animateTo(1f, Motion.fade(260))
     }
 

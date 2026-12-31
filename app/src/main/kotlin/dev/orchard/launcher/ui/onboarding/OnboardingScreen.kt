@@ -1,7 +1,5 @@
 package dev.orchard.launcher.ui.onboarding
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +41,8 @@ import androidx.compose.ui.zIndex
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Movement
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
@@ -54,6 +54,8 @@ import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.ui.settings.Art
 import dev.orchard.launcher.ui.settings.ArtView
 import dev.orchard.launcher.ui.settings.Gesture
+import dev.orchard.launcher.ui.settings.Glyph
+import dev.orchard.launcher.ui.settings.PlateColor
 import dev.orchard.launcher.ui.settings.RemoteButton
 import dev.orchard.launcher.ui.settings.drawFocusPlate
 import dev.orchard.launcher.ui.settings.drawPicture
@@ -68,9 +70,9 @@ private const val PAGE = 1500f
 
 /** Out-of-focus wallpapers, one per step, dissolving into each other as the pages slide. */
 @Stable
-private class Backdrop(private val position: Animatable<Float, *>) : GlassSource {
+private class Backdrop(private val position: Moving) : GlassSource {
     val scenes = mutableStateListOf<SceneArt>()
-    val reveal = Animatable(0f)
+    val reveal = Moving(0f)
 
     override fun DrawScope.drawScene() {
         drawRect(Night, size = canvasSize())
@@ -96,6 +98,7 @@ fun OnboardingScreen(state: OnboardingState) {
     val backdrop = remember { Backdrop(state.position) }
     LaunchedEffect(launcher.resumed) { if (launcher.resumed) state.recheck() }
     LaunchedEffect(state) { state.followAccess() }
+    LaunchedEffect(state) { state.followOptimizer() }
     LaunchedEffect(Unit) {
         val artwork = launcher.services.artwork
         artwork.wallpapers.take(state.steps.size).forEach { wallpaper ->
@@ -123,7 +126,7 @@ fun OnboardingScreen(state: OnboardingState) {
         state.steps.forEachIndexed { i, step ->
             if (i in near) key(step) { StepView(state, step, i, backdrop) }
         }
-        Spacer(Modifier.offset(y = 1000.dp).size(Tv.CanvasWidth.dp, 12.dp).drawBehind { drawDots(state.position.value, state.steps.size) })
+        if (state.steps.size > 1) Spacer(Modifier.offset(y = 1000.dp).size(Tv.CanvasWidth.dp, 12.dp).drawBehind { drawDots(state.position.value, state.steps.size) })
     }
 }
 
@@ -183,10 +186,14 @@ private fun StepView(state: OnboardingState, step: OnboardingStep, index: Int, b
                 Art.Home(launcher.settings.columns), launcher,
                 Modifier.offset(270.dp, 400.dp).size(740.dp, 500.dp).graphicsLayer { scaleX = 0.9f; scaleY = 0.9f; compositingStrategy = CompositingStrategy.ModulateAlpha },
             )
+            OnboardingStep.Speed -> ArtView(
+                Art.Plate(Glyph.Bolt, PlateColor.Orange), launcher,
+                Modifier.offset(270.dp, 400.dp).size(740.dp, 500.dp).graphicsLayer { scaleX = 0.9f; scaleY = 0.9f; compositingStrategy = CompositingStrategy.ModulateAlpha },
+            )
             OnboardingStep.Shortcuts -> Shortcuts(launcher)
         }
 
-        val choices = step.choices(state.titlesAllowed, state.isHome)
+        val choices = step.choices(state.titlesAllowed, state.isHome, state.working)
         val width = 580f
         val height = choices.size * CHOICE_PITCH - (CHOICE_PITCH - CHOICE_HEIGHT)
         val top = if (step == OnboardingStep.Shortcuts) card.y + card.height - 46f - height else card.y + (card.height - height) / 2
@@ -206,8 +213,8 @@ private val Lead = TvType.Callout.copy(lineBreak = LineBreak.Heading)
 
 @Composable
 private fun ChoiceView(label: String, focused: Boolean, pressed: Boolean, modifier: Modifier) {
-    val focus = remember { Animatable(0f) }
-    val press = remember { Animatable(0f) }
+    val focus = remember { Moving(0f) }
+    val press = remember { Moving(0f) }
     LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.focusIn() else Motion.focusOut()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
     val color = remember { ColorProducer { lerp(TvColors.Label, TvColors.OnFocus, focus.value.coerceIn(0f, 1f)) } }
@@ -233,8 +240,8 @@ private fun ChoiceView(label: String, focused: Boolean, pressed: Boolean, modifi
 private fun WatchingSample(scenes: List<SceneArt>) {
     val cards = listOf(Card(318f, 470f, 300f, 169f), Card(648f, 470f, 300f, 169f), Card(318f, 672f, 300f, 169f), Card(648f, 672f, 300f, 169f))
     val watched = listOf(0.62f, 0.28f, 0.85f, 0.41f)
-    val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, tween(900, delayMillis = 300, easing = Motion.EaseOut)) }
+    val shown = remember { Moving(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, Movement.Timed(900, Motion.EaseOut, delayMillis = 300)) }
     cards.forEachIndexed { i, card ->
         val scene = scenes.getOrNull(i) ?: return@forEachIndexed
         Spacer(
@@ -277,7 +284,7 @@ private fun Shortcuts(launcher: LauncherState) {
         Modifier.offset(270.dp, 400.dp).size(740.dp, 500.dp).graphicsLayer { scaleX = 0.88f; scaleY = 0.88f; compositingStrategy = CompositingStrategy.ModulateAlpha },
     )
     shortcuts.forEachIndexed { i, shortcut ->
-        val lit = remember { Animatable(if (i == 0) 1f else 0f) }
+        val lit = remember { Moving(if (i == 0) 1f else 0f) }
         LaunchedEffect(i == shown) { lit.animateTo(if (i == shown) 1f else 0f, Motion.fade(300)) }
         Box(Modifier.offset(1020.dp, (436f + i * 76f).dp).size(580.dp, 70.dp).graphicsLayer {
             compositingStrategy = CompositingStrategy.ModulateAlpha

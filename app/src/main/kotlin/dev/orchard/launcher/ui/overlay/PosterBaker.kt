@@ -14,15 +14,15 @@ import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import dev.orchard.launcher.data.Quiet
 import dev.orchard.launcher.design.toGpu
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.ArtworkLoader
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRowKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.math.max
+import kotlinx.coroutines.withContext
 
 /**
  * Paints what an app would be showing: no launcher may photograph another app's screen, so the App Switcher's cards are
@@ -44,7 +44,7 @@ internal class PosterBaker(private val artwork: ArtworkLoader, private val font:
         return paint { canvas -> screen(canvas, art, hero, row.title, thumbs) }
     }
 
-    private suspend fun paint(face: (Canvas) -> Unit): ImageBitmap = withContext(Dispatchers.Default) {
+    private suspend fun paint(face: (Canvas) -> Unit): ImageBitmap = withContext(Quiet) {
         Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888).also { face(Canvas(it)) }.toGpu()
     }
 

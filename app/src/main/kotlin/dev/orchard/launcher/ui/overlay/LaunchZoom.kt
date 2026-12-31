@@ -4,7 +4,6 @@ import android.graphics.BitmapShader
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 
 /** Draws LauncherState.launchSource growing from its tile to the full screen as launchProgress goes 0 -> 1. */
@@ -44,7 +44,7 @@ fun LaunchZoom(launcher: LauncherState) {
         // The App Switcher launches out of a card.
         val fromCard = app != null && source.image !== app.art.tile
         // What was clicked springs back while it grows, in step with the tile below.
-        val press = remember { Animatable(source.pressed) }
+        val press = remember { Moving(source.pressed) }
         LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
         val picture = remember { source.image?.let(::ZoomPicture) }
         val tile = remember { app?.art?.tile?.let { if (fromCard) ZoomPicture(it) else picture } }
@@ -69,7 +69,7 @@ fun LaunchZoom(launcher: LauncherState) {
                 drawZoom(
                     from = (end ?: source.rect.scaledBy(0.7f)).scaledBy(1f - PRESS_DEPTH * press.value),
                     corner = if (toIcon) Tv.IconCorner else source.corner / source.rect.height,
-                    progress = progress, picture = if (toIcon) tile else picture, bakedCorners = toIcon || app != null && !fromCard,
+                    progress = progress, picture = if (toIcon) tile else picture, bakedCorners = toIcon || app != null && !fromCard || source.rounded,
                     splash = splash, icon = icon, gloss = gloss.takeIf { !fromCard }, isTitle = app == null, alpha = alpha,
                 )
             }

@@ -5,7 +5,7 @@ import android.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import dev.orchard.launcher.model.BackgroundBlur
+import dev.orchard.launcher.model.BlurAmount
 import dev.orchard.launcher.design.Hardware
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.model.AppInfo
@@ -158,13 +158,13 @@ class ArtworkTest {
             assertEquals(picture.id, 16 / 9f, scene.sharp.width / scene.sharp.height.toFloat(), 0.01f)
             assertTrue(picture.id, picture.credit.isNotEmpty())
         }
-        val soft = BackgroundBlur.entries.map { blur ->
+        val soft = BlurAmount.choices.map { blur ->
             loader.softWallpaper("valley", blur).also {
                 assertEquals("soft:$blur:valley", it.key)
                 assertSame(it, loader.softWallpaper("valley", blur))
             }
         }
-        assertEquals(listOf(1920, 480, 240, 240), soft.map { it.sharp.width })
+        assertEquals(listOf(1920, 960, 480, 480) + List(7) { 240 }, soft.map { it.sharp.width })
         val detail = soft.map { scene ->
             val small = Bitmap.createScaledBitmap(scene.sharp.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false), 240, 135, true)
             (0 until 135).sumOf { y -> (1 until 240).sumOf { x -> abs(Color.green(small.getPixel(x, y)) - Color.green(small.getPixel(x - 1, y))) } }

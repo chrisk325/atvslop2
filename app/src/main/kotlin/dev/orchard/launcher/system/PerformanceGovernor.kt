@@ -60,11 +60,17 @@ class JankMeter(
     }
 }
 
-fun GlassTier.cheaper(): GlassTier? = GlassTier.entries.getOrNull(ordinal + 1)
+/**
+ * What Auto falls back on. It ends at Frosted: that is one stretched picture per pane, next to nothing beside what else
+ * is on screen, so a TV that still stutters would do so without the blur as well.
+ */
+fun GlassTier.cheaper(): GlassTier? = if (this == GlassTier.Liquid) GlassTier.Frosted else null
 
 /**
  * With glass set to Auto, settles on the richest glass this box can move at full frame rate, and remembers it.
- * Choosing a quality in Settings makes it forget what it learned, so going back to Auto starts over.
+ * Choosing a quality in Settings makes it forget what it learned, so going back to Auto starts over. So does every
+ * installation: compiled code ([dev.orchard.launcher.model.Optimizer]) or another version may well keep up with what the
+ * last one did not.
  */
 class PerformanceGovernor(context: Context, scope: CoroutineScope, private val settings: SettingsStore, private val lowRam: Boolean) {
     private val prefs = context.getSharedPreferences("performance", Context.MODE_PRIVATE)
@@ -74,8 +80,12 @@ class PerformanceGovernor(context: Context, scope: CoroutineScope, private val s
     private var window: Window? = null
     private var listening = false
 
+    private val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+
     /** The best glass Auto may still use; null until something proved too slow. */
-    private var limit by mutableStateOf(prefs.getString(LIMIT, null)?.let { name -> GlassTier.entries.firstOrNull { it.name == name } })
+    private var limit by mutableStateOf(
+        prefs.getString(LIMIT, null)?.takeIf { prefs.getLong(INSTALLED, -1) == installed }?.let { name -> GlassTier.entries.firstOrNull { it.name == name } }
+    )
 
     init {
         scope.launch {
@@ -109,7 +119,7 @@ class PerformanceGovernor(context: Context, scope: CoroutineScope, private val s
         if (quality != GlassQuality.Auto) return
         val next = tier(quality).cheaper() ?: return
         limit = next
-        prefs.edit { putString(LIMIT, next.name) }
+        prefs.edit { putString(LIMIT, next.name).putLong(INSTALLED, installed) }
     }
 
     /** Follows [window]'s frames until [unwatch]. Costs nothing unless there is a decision left to make. */
@@ -131,7 +141,7 @@ class PerformanceGovernor(context: Context, scope: CoroutineScope, private val s
     private fun listen() {
         val window = window ?: return
         val quality = settings.settings.value.glass
-        val wanted = quality == GlassQuality.Auto && tier(quality) != GlassTier.Reduced
+        val wanted = quality == GlassQuality.Auto && tier(quality).cheaper() != null
         if (wanted == listening) return
         if (wanted) window.addOnFrameMetricsAvailableListener(listener, handler) else window.removeOnFrameMetricsAvailableListener(listener)
         listening = wanted
@@ -139,5 +149,6 @@ class PerformanceGovernor(context: Context, scope: CoroutineScope, private val s
 
     private companion object {
         const val LIMIT = "glass_limit"
+        const val INSTALLED = "glass_limit_installed"
     }
 }

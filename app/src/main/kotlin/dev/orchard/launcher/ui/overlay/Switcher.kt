@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.overlay
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -46,6 +45,7 @@ import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.R
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
@@ -80,7 +80,7 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
         private set
 
     /** How far the front card is pressed in. */
-    internal val press = Animatable(0f)
+    internal val press = Moving(0f)
 
     /** Px per point; set once laid out. */
     internal var density = 1f
@@ -184,7 +184,7 @@ fun Switcher(state: SwitcherState) {
     val baker = remember { PosterBaker(launcher.services.artwork, context.resources.getFont(R.font.inter_variable)) }
 
     /** The place in the deck that is in front, in motion. */
-    val position = remember { Animatable(state.index.toFloat()) }
+    val position = remember { Moving(state.index.toFloat()) }
     LaunchedEffect(state.index) { position.animateTo(state.index.toFloat(), Motion.reflow()) }
     val pressed = state.pressed && !state.closeAllFocused
     LaunchedEffect(pressed) { state.press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
@@ -205,10 +205,10 @@ fun Switcher(state: SwitcherState) {
 @Composable
 private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo, slot: Int, thrown: Boolean, depth: Float, position: () -> Float) {
     val launcher = state.launcher
-    val place = remember { Animatable(slot.toFloat()) }
-    val throwing = remember { Animatable(0f) }
+    val place = remember { Moving(slot.toFloat()) }
+    val throwing = remember { Moving(0f) }
     val focused = !thrown && slot == state.index && !state.closeAllFocused
-    val attention = remember { Animatable(1f) }
+    val attention = remember { Moving(1f) }
     LaunchedEffect(slot, thrown) { if (!thrown) place.animateTo(slot.toFloat(), Motion.reflow()) }
     LaunchedEffect(thrown) {
         if (thrown) {
@@ -222,7 +222,7 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
     // Only the cards around the front can be seen; the rest of the deck costs no memory.
     val near = abs(slot - state.index) <= 2
     var poster by remember { mutableStateOf<ImageBitmap?>(null) }
-    val developed = remember { Animatable(0f) }
+    val developed = remember { Moving(0f) }
     LaunchedEffect(near) {
         if (near && poster == null) {
             val baked = baker.bake(app, launcher.shelves[app.packageName])
@@ -309,9 +309,9 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
 
 @Composable
 private fun CloseAllButton(state: SwitcherState) {
-    val focus = remember { Animatable(0f) }
-    val shown = remember { Animatable(if (state.cards.isEmpty()) 0f else 1f) }
-    val press = remember { Animatable(0f) }
+    val focus = remember { Moving(0f) }
+    val shown = remember { Moving(if (state.cards.isEmpty()) 0f else 1f) }
+    val press = remember { Moving(0f) }
     LaunchedEffect(state.closeAllFocused) { focus.animateTo(if (state.closeAllFocused) 1f else 0f, if (state.closeAllFocused) Motion.focusIn() else Motion.focusOut()) }
     LaunchedEffect(state.cards.isEmpty()) { shown.animateTo(if (state.cards.isEmpty()) 0f else 1f, Motion.focusOut()) }
     val pressed = state.closeAllFocused && state.pressed
@@ -338,7 +338,7 @@ private fun CloseAllButton(state: SwitcherState) {
 
 @Composable
 private fun EmptyDeck(state: SwitcherState) {
-    val shown = remember { Animatable(if (state.cards.isEmpty()) 1f else 0f) }
+    val shown = remember { Moving(if (state.cards.isEmpty()) 1f else 0f) }
     LaunchedEffect(state.cards.isEmpty()) { shown.animateTo(if (state.cards.isEmpty()) 1f else 0f, Motion.focusOut()) }
     if (state.cards.isNotEmpty()) return
     Box(

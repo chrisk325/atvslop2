@@ -4,7 +4,6 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TestMonotonicFrameClock
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
@@ -47,7 +46,7 @@ class ShelfStateTest {
         override suspend fun scene(uri: String): SceneArt? = real.scene(uri).also { loaded += uri }
         override suspend fun appScene(app: AppInfo): SceneArt = real.appScene(app).also { loaded += app.label }
         override suspend fun wallpaper(id: String): SceneArt = real.wallpaper(id).also { loaded += "wallpaper:$id" }
-        override suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt = real.softWallpaper(id, blur).also { loaded += it.key }
+        override suspend fun softWallpaper(id: String, blur: Int): SceneArt = real.softWallpaper(id, blur).also { loaded += it.key }
     }
 
     @Before fun setUp() {
@@ -56,7 +55,7 @@ class ShelfStateTest {
 
     private fun test(block: suspend TestScope.() -> Unit) = runTest {
         val services = with(world.services) {
-            LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system)
+            LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system, weather, optimizer)
         }
         launcher = LauncherState(services, backgroundScope + TestMonotonicFrameClock(backgroundScope))
         runCurrent()
@@ -298,14 +297,14 @@ class ShelfStateTest {
 
     @Test fun anotherBlurShowsAtOnce() = test {
         show(FakeWorld.NUVIO)
-        world.settings.update { it.copy(blur = BackgroundBlur.Off) }
+        world.settings.update { it.copy(blur = 0) }
         advanceTimeBy(1_000)
         val scene = shelf.stage.current!!
-        assertEquals("soft:Off:dusk", scene.key)
+        assertEquals("soft:0:dusk", scene.key)
         assertSame("sharp behind the apps too", scene.sharp, scene.behindApps)
     }
 
     private companion object {
-        const val SOFT = "soft:Light:dusk"
+        const val SOFT = "soft:10:dusk"
     }
 }

@@ -1,7 +1,6 @@
 package dev.orchard.launcher
 
 import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -16,6 +15,8 @@ import dev.orchard.launcher.design.FrozenScreen
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.IconGrid
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
+import dev.orchard.launcher.design.Typesetter
 import dev.orchard.launcher.input.FocusHint
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
@@ -25,17 +26,19 @@ import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherServices
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.UiSound
 import dev.orchard.launcher.ui.home.HomeState
+import dev.orchard.launcher.ui.onboarding.OnboardingState
+import dev.orchard.launcher.ui.onboarding.OnboardingStep
 import dev.orchard.launcher.ui.overlay.ContextMenuState
 import dev.orchard.launcher.ui.overlay.ControlCenterState
 import dev.orchard.launcher.ui.overlay.FolderState
 import dev.orchard.launcher.ui.overlay.ScreensaverState
 import dev.orchard.launcher.ui.overlay.SleepTimer
 import dev.orchard.launcher.ui.overlay.SwitcherState
-import dev.orchard.launcher.ui.onboarding.OnboardingState
 import dev.orchard.launcher.ui.settings.SettingsState
 import dev.orchard.launcher.ui.shelf.ShelfState
 import kotlinx.coroutines.CoroutineScope
@@ -89,6 +92,11 @@ sealed interface Overlay {
     data object Onboarding : Overlay {
         override val backdrop get() = OverlayBackdrop.Opaque
     }
+
+    /** The offer to compile the launcher, once after each update. */
+    data object Optimize : Overlay {
+        override val backdrop get() = OverlayBackdrop.Opaque
+    }
     data object Screensaver : Overlay {
         override val backdrop get() = OverlayBackdrop.Opaque
     }
@@ -97,7 +105,7 @@ sealed interface Overlay {
 @Stable
 class OverlayEntry(val overlay: Overlay, val serial: Int, below: GlassSource) {
     /** 0 = not there, 1 = fully open. The root drives it; draw everything as a function of it. */
-    val presence = Animatable(0f)
+    val presence = Moving(0f)
 
     /** The blurred screen below; already provided as LocalGlassSource inside the overlay. */
     val frozen = FrozenScreen(below)
@@ -119,6 +127,8 @@ class LaunchSource(
     val accentDeep: Color,
     /** How far the tile was pressed in when it was let go, 0..1; the zoom springs back from there. */
     val pressed: Float = 0f,
+    /** [image] has its round corners painted in. */
+    val rounded: Boolean = false,
 )
 
 /** The launcher's single source of truth. UI state holders hang off it and talk to each other through it. */
@@ -144,6 +154,9 @@ class LauncherState(
     val iconGrid: IconGrid by derivedStateOf { IconGrid(settings.columns) }
     val dockCapacity: Int get() = settings.columns
 
+    /** Lays out what is about to be shown; null until the screen has been measured. */
+    internal var typesetter: Typesetter? = null
+
     val hint = FocusHint()
     val shelf = ShelfState(this)
     val home = HomeState(this)
@@ -154,6 +167,16 @@ class LauncherState(
 
     /** While true, keys go to the focused text field instead of the launcher. */
     var textInputActive by mutableStateOf(false)
+        private set
+
+    /** Told before anything that takes text appears, and after it has gone. */
+    var onTyping: (Boolean) -> Unit = {}
+
+    fun takeText(on: Boolean) {
+        if (on == textInputActive) return
+        textInputActive = on
+        onTyping(on)
+    }
 
     /** Whether the launcher's window is in front. Pause anything decorative when it is not. */
     var resumed by mutableStateOf(true)
@@ -163,7 +186,7 @@ class LauncherState(
         private set
 
     /** 0 = in its tile, 1 = fills the screen. */
-    val launchProgress = Animatable(0f)
+    val launchProgress = Moving(0f)
     private var launchJob: Job? = null
     private var away = false
 
@@ -205,6 +228,7 @@ class LauncherState(
             Overlay.ControlCenter -> ControlCenterState(this, entry)
             is Overlay.Settings -> SettingsState(this, entry, overlay)
             Overlay.Onboarding -> OnboardingState(this, entry)
+            Overlay.Optimize -> OnboardingState(this, entry, listOf(OnboardingStep.Speed))
             Overlay.Screensaver -> ScreensaverState(this, entry)
         }
         overlays += entry
@@ -213,6 +237,16 @@ class LauncherState(
 
     fun close(entry: OverlayEntry) {
         entry.closing = true
+    }
+
+    /** Once for each version, and only while nothing else is going on. */
+    suspend fun offerToOptimize() {
+        val optimizer = services.optimizer
+        if (optimizer.offered || optimizer.state.first { it != OptimizerState.Unknown } != OptimizerState.Needed) return
+        delay(OFFER_AFTER_MS)
+        snapshotFlow { resumed && topOverlay == null && launchSource == null && home.atRest }.first { it }
+        optimizer.markOffered()
+        open(Overlay.Optimize)
     }
 
     fun closeAll() = overlays.forEach { it.closing = true }
@@ -242,10 +276,10 @@ class LauncherState(
     }
 
     /** Plays or opens a Top Shelf title out of its card. */
-    fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float, pressed: Float = 0f) {
+    fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float, pressed: Float = 0f, rounded: Boolean = false) {
         val app = appForPackage(item.packageName)
         val accent = app?.art?.accent ?: Color.DarkGray
-        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black, pressed)) {
+        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black, pressed, rounded)) {
             services.system.openShelfItem(item, app).also { if (it && app != null) services.recents.record(app.id) }
         }
     }
@@ -380,6 +414,7 @@ class LauncherState(
 
     companion object {
         const val DOUBLE_PRESS_MS = 420L
+        private const val OFFER_AFTER_MS = 2_500L
         private const val CornerFraction = dev.orchard.launcher.design.Tv.IconCorner
     }
 }

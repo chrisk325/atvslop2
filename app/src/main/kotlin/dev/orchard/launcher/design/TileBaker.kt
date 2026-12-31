@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
@@ -104,6 +105,30 @@ object TileBaker {
         Canvas(bitmap).drawRoundRect(RectF(pad, pad, pad + w, pad + h), corner * scale, corner * scale, Paint(Paint.ANTI_ALIAS_FLAG))
         Blur.soften(bitmap, radius = (pad * 0.27f).toInt().coerceAtLeast(1))
         return bitmap.asImageBitmap().also { shadows.put(key, it) }
+    }
+
+    private val masks = LruCache<Long, Bitmap>(6)
+
+    /** The shape of a tile. Drawn with a shader, that is what shows through it: a rounded picture without a path or clip. */
+    fun mask(width: Int, height: Int, corner: Float): Bitmap {
+        val key = width.toLong() shl 40 or (height.toLong() shl 20) or corner.toLong()
+        masks[key]?.let { return it }
+        val bitmap = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ALPHA_8)
+        Canvas(bitmap).drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), corner, corner, Paint(Paint.ANTI_ALIAS_FLAG))
+        bitmap.prepareToDraw()
+        return bitmap.also { masks.put(key, it) }
+    }
+
+    /** A soft spot of light, transparent at its rim. */
+    val light: Bitmap by lazy {
+        val size = 96
+        Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also {
+            val middle = size / 2f
+            Canvas(it).drawCircle(middle, middle, middle - 1f, Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
+                shader = RadialGradient(middle, middle, middle - 1f, intArrayOf(0x57FFFFFF, 0x1AFFFFFF, 0x00FFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+            })
+            it.prepareToDraw()
+        }
     }
 }
 

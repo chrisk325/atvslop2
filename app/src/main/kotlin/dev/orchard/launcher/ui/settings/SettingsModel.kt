@@ -2,15 +2,17 @@ package dev.orchard.launcher.ui.settings
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.OptimizerState
+import dev.orchard.launcher.model.Place
 import dev.orchard.launcher.model.SmartTubeState
 import dev.orchard.launcher.model.Wallpaper
+import dev.orchard.launcher.model.Weather
 import dev.orchard.launcher.model.hide
 import dev.orchard.launcher.model.isInDock
 import dev.orchard.launcher.model.placeInDock
@@ -21,7 +23,7 @@ enum class PageId {
     Root,
     HomeScreen, TopRow, IconSize, HiddenApps, ResetLayout,
     ContinueWatching,
-    Appearance, Wallpaper, BackgroundBlur,
+    Appearance, Wallpaper, BackgroundBlur, Weather,
     DefaultLauncher,
     Remote, SwitcherButton,
     ScreenSaver,
@@ -65,7 +67,7 @@ data class SettingsRow(
 sealed interface Art {
     data class Plate(val glyph: Glyph, val color: PlateColor) : Art
     data class App(val id: String) : Art
-    data class Picture(val wallpaper: String, val blur: BackgroundBlur = BackgroundBlur.Off) : Art
+    data class Picture(val wallpaper: String, val blur: Int = 0) : Art
 
     /** Home in miniature, at this many columns. */
     data class Home(val columns: Int) : Art
@@ -98,7 +100,12 @@ sealed interface SettingsAction {
     data class Columns(val count: Int) : SettingsAction
     data class Glass(val quality: GlassQuality) : SettingsAction
     data class Background(val wallpaper: String) : SettingsAction
-    data class Blur(val blur: BackgroundBlur) : SettingsAction
+    data class Blur(val amount: Int) : SettingsAction
+    data class Degrees(val fahrenheit: Boolean) : SettingsAction
+    /** Null = wherever the TV is. */
+    data class WeatherIn(val place: Place?) : SettingsAction
+    data object FindCity : SettingsAction
+    data object Optimize : SettingsAction
     data class ScreensaverAfter(val minutes: Int) : SettingsAction
     data class ToggleTitles(val packageName: String) : SettingsAction
     data class ToggleDock(val appId: String) : SettingsAction
@@ -125,6 +132,7 @@ enum class Flag(val get: (LauncherSettings) -> Boolean, val set: LauncherSetting
     MatchArtwork({ it.dynamicBackground }, { copy(dynamicBackground = it) }),
     IconParallax({ it.iconTilt }, { copy(iconTilt = it) }),
     Clock({ it.showClock }, { copy(showClock = it) }),
+    Weather({ it.showWeather }, { copy(showWeather = it) }),
     Clock24({ it.clock24h }, { copy(clock24h = it) }),
     ReduceMotion({ it.reduceMotion }, { copy(reduceMotion = it) }),
     NavigationSounds({ it.navigationSounds }, { copy(navigationSounds = it) }),
@@ -138,7 +146,9 @@ fun LauncherSettings.after(action: SettingsAction): LauncherSettings = when (act
     is SettingsAction.Columns -> copy(columns = action.count)
     is SettingsAction.Glass -> copy(glass = action.quality)
     is SettingsAction.Background -> copy(wallpaper = action.wallpaper)
-    is SettingsAction.Blur -> copy(blur = action.blur)
+    is SettingsAction.Blur -> copy(blur = action.amount)
+    is SettingsAction.Degrees -> copy(fahrenheit = action.fahrenheit)
+    is SettingsAction.WeatherIn -> copy(weatherPlace = action.place)
     is SettingsAction.ScreensaverAfter -> copy(screensaverMinutes = action.minutes)
     SettingsAction.ForgetButton -> copy(switcherButton = SpareButtons.NONE)
     is SettingsAction.ToggleTitles ->
@@ -187,7 +197,14 @@ data class SettingsFacts(
     /** Waiting for the user to press the button that should open the App Switcher. */
     val listening: Boolean = false,
     val smartTube: SmartTubeState = SmartTubeState.Missing,
+    val weather: Weather? = null,
+    val cities: CitySearch? = null,
+    val optimizer: OptimizerState = OptimizerState.Optimized,
 )
+
+/** What was typed, and the places it could be: null while asking, and if that [failed]. */
+@Immutable
+data class CitySearch(val text: String, val found: List<Place>? = null, val failed: Boolean = false)
 
 @Immutable
 data class DeviceFacts(val name: String, val model: String, val android: String, val abi: String, val version: String)

@@ -1,7 +1,6 @@
 package dev.orchard.launcher.ui.settings
 
 import android.graphics.RectF
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -56,12 +55,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.IconGrid
 import dev.orchard.launcher.design.LocalGlassTier
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Squircle
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.Tv
@@ -150,12 +149,12 @@ private fun AppView(app: AppInfo) {
 
 /** Loads a built-in wallpaper; null until it is there. */
 @Composable
-fun rememberWallpaper(launcher: LauncherState, id: String, blur: BackgroundBlur = BackgroundBlur.Off): SceneArt? {
+fun rememberWallpaper(launcher: LauncherState, id: String, blur: Int = 0): SceneArt? {
     var scene by remember { mutableStateOf<SceneArt?>(null) }
     LaunchedEffect(id, blur) {
         // Running through the list must not decode every picture passed.
         delay(90)
-        scene = with(launcher.services.artwork) { if (blur == BackgroundBlur.Off) wallpaper(id) else softWallpaper(id, blur) }
+        scene = with(launcher.services.artwork) { if (blur == 0) wallpaper(id) else softWallpaper(id, blur) }
     }
     return scene
 }
@@ -166,9 +165,9 @@ private val PictureCorner = 30.dp
 
 /** The TV's screen in miniature: a wallpaper with [content] on it, laid out on this small canvas. */
 @Composable
-private fun PictureView(launcher: LauncherState, wallpaper: String, blur: BackgroundBlur = BackgroundBlur.Off, content: @Composable BoxScope.(SceneArt) -> Unit = {}) {
+private fun PictureView(launcher: LauncherState, wallpaper: String, blur: Int = 0, content: @Composable BoxScope.(SceneArt) -> Unit = {}) {
     val scene = rememberWallpaper(launcher, wallpaper, blur)
-    val shown = remember { Animatable(0f) }
+    val shown = remember { Moving(0f) }
     LaunchedEffect(scene != null) { if (scene != null) shown.animateTo(1f, Motion.fade()) }
     Box(Modifier.size(PictureWidth, PictureHeight).softShadow(PictureCorner)) {
         Spacer(Modifier.fillMaxSize().drawBehind { drawRoundRect(TvColors.Panel, cornerRadius = CornerRadius(PictureCorner.toPx())) })
@@ -297,7 +296,7 @@ private fun CommandView(line: String) {
 
 @Composable
 private fun MemoryView(usedMb: Int, totalMb: Int) {
-    val share = remember { Animatable(0f) }
+    val share = remember { Moving(0f) }
     LaunchedEffect(usedMb, totalMb) { share.animateTo(if (totalMb > 0) usedMb / totalMb.toFloat() else 0f, Motion.scroll()) }
     Box(contentAlignment = Alignment.Center) {
         Spacer(Modifier.size(340.dp).drawBehind {

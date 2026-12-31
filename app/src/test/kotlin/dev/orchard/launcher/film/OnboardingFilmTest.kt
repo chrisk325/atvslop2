@@ -6,6 +6,7 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.ui.onboarding.OnboardingState
 import dev.orchard.launcher.ui.onboarding.OnboardingStep
 import org.junit.Assert.assertEquals
@@ -57,5 +58,34 @@ class OnboardingFilmTest {
         film.run(900)
         assertTrue(film.launcher.overlays.isEmpty())
         assertTrue(world.settings.settings.value.onboardingDone)
+    }
+
+    /** After an update from an APK the launcher offers once to have itself compiled. */
+    @Test fun optimizing() {
+        world.settings.update { it.copy(onboardingDone = true) }
+        world.optimizer.state.value = OptimizerState.Needed
+        film.start()
+        film.run(2_000)
+        assertTrue("not in the middle of arriving", film.launcher.overlays.isEmpty())
+        film.run(2_200)
+        assertEquals(Overlay.Optimize, film.launcher.topOverlay?.overlay)
+        assertTrue(world.optimizer.offered)
+        film.run(1_200)
+        film.still("optimize-offer")
+        film.press(TvKey.Select, 600)
+        assertEquals(1, world.optimizer.started)
+        film.still("optimize-working")
+        rule.runOnUiThread { world.optimizer.state.value = OptimizerState.Needed }
+        film.run(1_500)
+        assertTrue("called off, it leaves", film.launcher.overlays.isEmpty())
+    }
+
+    @Test fun offeredOnlyOnce() {
+        world.settings.update { it.copy(onboardingDone = true) }
+        world.optimizer.state.value = OptimizerState.Needed
+        world.optimizer.offered = true
+        film.start()
+        film.run(5_000)
+        assertTrue(film.launcher.overlays.isEmpty())
     }
 }

@@ -1,7 +1,5 @@
 package dev.orchard.launcher.ui.overlay
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +44,8 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.GlassTint
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
+import dev.orchard.launcher.design.MovingRect
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvText
@@ -83,6 +83,7 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
     internal var uprooted by mutableStateOf(false)
         private set
     internal var titleArt: ImageBitmap? = null
+    internal var titleRounded = false
 
     /** Px per point; set once laid out. */
     internal var density = 1f
@@ -203,7 +204,7 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
         return page(
             listOf(
                 item(if (item.progress != null) "Resume" else "Play", Glyphs.Play) {
-                    launcher.openTitle(item, titleArt, overlay.anchor, TITLE_CORNER * density)
+                    launcher.openTitle(item, titleArt, overlay.anchor, TITLE_CORNER * density, rounded = titleRounded)
                 },
                 app?.let { item("Open ${it.label}", Glyphs.Open) { launcher.launch(it, launcher.home.rectOf(it.id) ?: iconRect(overlay.anchor)) } },
             ),
@@ -250,8 +251,8 @@ fun ContextMenu(state: ContextMenuState) {
         return Rect(Offset(x, top), Size(width, page.height))
     }
 
-    val pane = remember { Animatable(paneFor(state.stack.page), Rect.VectorConverter) }
-    val depth = remember { Animatable(state.stack.pages.lastIndex.toFloat()) }
+    val pane = remember { MovingRect(paneFor(state.stack.page)) }
+    val depth = remember { Moving(state.stack.pages.lastIndex.toFloat()) }
     LaunchedEffect(state.stack.page) { pane.animateTo(paneFor(state.stack.page), Motion.reflow()) }
     LaunchedEffect(state.stack.pages.size) {
         depth.animateTo(state.stack.pages.lastIndex.toFloat(), Motion.reflow())
@@ -323,8 +324,11 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
             art = { drawFolderTile(minis) }
         }
         is MenuTarget.Title -> {
-            val image = rememberThumbnail(launcher.services.artwork, target.item.artUri, IntSize((anchor.width * density).toInt(), (anchor.height * density).toInt()))
+            // The card is on screen already; loading its artwork again would show.
+            val card = remember { launcher.shelf.focusedCard?.takeIf { it.item.id == target.item.id }?.art }
+            val image = card ?: rememberThumbnail(launcher.services.artwork, target.item.artUri, IntSize((anchor.width * density).toInt(), (anchor.height * density).toInt()))
             state.titleArt = image
+            state.titleRounded = card != null
             val rounded = remember(image) { image?.let(::RoundedImage) }
             corner = ContextMenuState.TITLE_CORNER
             art = { if (rounded != null) with(rounded) { draw(corner * density) } else drawRoundRect(Color(0xFF3A3A40), cornerRadius = CornerRadius(corner * density)) }
@@ -332,7 +336,7 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
     }
     // The long press that opened the menu lets the tile spring back up.
     val press = remember {
-        Animatable(
+        Moving(
             when (target) {
                 is MenuTarget.App -> if (target.folderId == null) launcher.home.pressOf(target.id) else 1f
                 is MenuTarget.Folder -> launcher.home.pressOf("folder:${target.folderId}")

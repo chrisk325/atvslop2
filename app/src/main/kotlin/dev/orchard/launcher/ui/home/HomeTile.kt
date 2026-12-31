@@ -1,7 +1,5 @@
 package dev.orchard.launcher.ui.home
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -18,9 +16,11 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import dev.orchard.launcher.design.FocusTile
+import dev.orchard.launcher.design.Moving
+import dev.orchard.launcher.design.MovingOffset
 import dev.orchard.launcher.design.TileMotion
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.drawTile
@@ -29,7 +29,7 @@ import kotlin.math.sin
 
 /**
  * One icon or folder on Home. It exists for every tile of the layout, but only those near the screen are composed.
- * Changing [focused], [pressed] or [lifted] recomposes this tile alone; everything animated is read while drawing.
+ * Changing [focused], [pressed] or [lifted] composes nothing; everything animated is read while drawing.
  */
 @Stable
 internal class HomeTile(val key: String, start: Offset, presence: Float, size: Float) {
@@ -41,7 +41,7 @@ internal class HomeTile(val key: String, start: Offset, presence: Float, size: F
 
     /** A folder's previous picture, dissolving into [image] as [swap] goes from 0 to 1. */
     var outgoing by mutableStateOf<ImageBitmap?>(null)
-    val swap = Animatable(1f)
+    val swap = Moving(1f)
 
     var focused by mutableStateOf(false)
     var pressed by mutableStateOf(false)
@@ -60,19 +60,19 @@ internal class HomeTile(val key: String, start: Offset, presence: Float, size: F
     var wrapped by mutableStateOf(false)
 
     /** Top left on the page, in points. */
-    val position = Animatable(start, Offset.VectorConverter)
+    val position = MovingOffset(start)
 
     /** Where [position] is heading. Known at once, while the animation itself starts with the next dispatch. */
     var target = start
 
     /** 0 = not there, 1 = there. */
-    val presence = Animatable(presence)
+    val presence = Moving(presence)
 
     /** How far a folder has formed around this tile: at 1 the folder is there, at 2 the tile is one of its icons. */
-    val wrap = Animatable(0f)
+    val wrap = Moving(0f)
 
     /** 1 = as large as any tile. Smaller while hovering over another one, and in or out of a folder. */
-    val size = Animatable(size)
+    val size = Moving(size)
     val motion = TileMotion()
 
     /** Icons that [image] was baked from. */
@@ -86,11 +86,11 @@ internal class HomeTile(val key: String, start: Offset, presence: Float, size: F
 internal fun HomeTile(home: HomeState, tile: HomeTile) {
     val icons = home.icons
     FocusTile(
-        focused = tile.focused,
+        focused = { tile.focused },
         width = icons.iconWidth.dp,
         height = icons.iconHeight.dp,
         modifier = Modifier
-            .zIndex(tile.depth)
+            .stacked { tile.depth }
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 val at = tile.position.value
@@ -105,12 +105,18 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
             }
             .then(if (tile.wrapped) Modifier.wrap(tile) else Modifier),
         label = tile.label.takeIf { !tile.hovering },
-        pressed = tile.pressed,
-        lifted = tile.lifted,
+        pressed = { tile.pressed },
+        lifted = { tile.lifted },
         motion = tile.motion,
     ) {
         if (tile.isFolder) drawFolder(tile) else tile.image?.let { drawTile(it) }
     }
+}
+
+/** Like `zIndex`, but a change neither composes nor measures anything. */
+private fun Modifier.stacked(depth: () -> Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) { placeable.place(0, 0, depth()) }
 }
 
 private val HomeTile.depth: Float

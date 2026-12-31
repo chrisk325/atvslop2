@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.settings
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
@@ -30,6 +29,7 @@ import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.AppTile
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.canvasSize
@@ -45,8 +45,8 @@ import kotlinx.coroutines.launch
 /** An app in the preview, gliding to whichever slot it belongs in. */
 @Stable
 class DockIcon(val id: String, slot: Int) {
-    val slot = Animatable(slot.toFloat())
-    val shown = Animatable(0f)
+    val slot = Moving(slot.toFloat())
+    val shown = Moving(0f)
 }
 
 /** The live Dock above the list of "Top Row Apps": move along it, pick an app up, carry it, put it down. */
@@ -63,7 +63,7 @@ class DockEditor(private val launcher: LauncherState) : KeyTarget {
         private set
 
     /** Sideways lean, in points, when there is no room for another app. */
-    val shake = Animatable(0f)
+    val shake = Moving(0f)
 
     private val dock get() = launcher.layout.dock
     val focused: Boolean get() = focusedId != null
@@ -164,7 +164,7 @@ private class DockMetrics(capacity: Int) {
 @Stable
 private class PreviewScene : GlassSource {
     var picture by mutableStateOf<ImageBitmap?>(null)
-    val reveal = Animatable(0f)
+    val reveal = Moving(0f)
 
     override fun DrawScope.drawScene() {
         drawRect(TvColors.Panel, size = canvasSize())
