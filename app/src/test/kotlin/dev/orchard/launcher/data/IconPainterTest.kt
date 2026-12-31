@@ -23,6 +23,7 @@ import dev.orchard.launcher.model.TileArt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -146,16 +147,13 @@ class IconPainterTest {
     private val photo = drawable(320, 180) { for (x in 0 until 320 step 8) drawRect(x.toFloat(), 0f, x + 8f, 180f, flat(0xFF000000 or (x * 73421L and 0xFFFFFF))) }
 
     @Test fun `a logo on a plain banner is lifted off it`() {
-        for ((i, art) in listOf(banner, roundedBanner, gradientBanner, whiteBanner, wordmark, stripe, square, adaptiveGradient, freeform).withIndex()) {
+        for ((i, art) in listOf(banner, roundedBanner, gradientBanner, wordmark, stripe, square, adaptiveGradient, freeform).withIndex()) {
             val logo = LogoPainter.lift(art)
             assertNotNull("$i", logo)
             assertTrue(logo!!.width <= LogoPainter.WIDTH && logo.height <= LogoPainter.HEIGHT)
             val pixels = IntArray(logo.width * logo.height).also { logo.getPixels(it, 0, logo.width, 0, 0, logo.width, logo.height) }
             assertTrue("$i: its background is gone", pixels.count { Color.alpha(it) < 20 } > pixels.size * 0.004)
         }
-        val badge = LogoPainter.lift(whiteBanner)!!
-        assertColor("white inside a badge is part of it", 0xFFFFFFFF, badge.getPixel(badge.width / 2, badge.height / 2))
-        assertEquals(255, Color.alpha(badge.getPixel(badge.width / 2, badge.height / 2)))
         val fringe = LogoPainter.lift(banner)!!.let { logo -> (0 until logo.width).map { logo.getPixel(it, logo.height / 2) } }.filter { Color.alpha(it) > 128 }
         assertTrue("no rim of the old background", fringe.all { ColorUtils.calculateLuminance(it or (255 shl 24)) > 0.12 })
     }
@@ -164,8 +162,15 @@ class IconPainterTest {
         for (art in listOf(darkOnWhite, photo, darkGlyph, adaptiveGlyph)) assertNull(LogoPainter.lift(art))
     }
 
+    @Test fun `a logo made for white keeps its white icon`() {
+        for (tile in listOf(bake(banner = whiteBanner), bake(banner = darkOnWhite))) assertTrue(LogoPainter.belongsOnLight(tile.tile.asAndroidBitmap()))
+        for (tile in listOf(bake(banner = banner), bake(banner = gradientBanner), bake(banner = stripe), bake(icon = adaptiveGlyph), bake(icon = square))) {
+            assertFalse(LogoPainter.belongsOnLight(tile.tile.asAndroidBitmap()))
+        }
+    }
+
     @Test fun `logos stand on a wallpaper`() {
-        val art = listOf(banner, roundedBanner, gradientBanner, whiteBanner, wordmark, stripe, square, adaptiveGradient, freeform)
+        val art = listOf(banner, roundedBanner, gradientBanner, wordmark, stripe, square, adaptiveGradient, freeform)
         val sheet = Bitmap.createBitmap(3 * 780, 3 * 320, Bitmap.Config.ARGB_8888)
         Canvas(sheet).apply {
             drawColor(0xFF5A6B80.toInt())

@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.IconGrid
@@ -83,7 +84,7 @@ fun ArtView(art: Art, launcher: LauncherState, modifier: Modifier = Modifier) {
         when (art) {
             is Art.Plate -> PlateView(art.glyph, art.color)
             is Art.App -> launcher.app(art.id)?.let { AppView(it) }
-            is Art.Picture -> PictureView(launcher, art.wallpaper)
+            is Art.Picture -> PictureView(launcher, art.wallpaper, art.blur)
             is Art.Home -> PictureView(launcher, launcher.settings.wallpaper) { HomeMiniature(launcher, art.columns) }
             is Art.Glass -> GlassSample(launcher, art.quality)
             is Art.Remote -> RemoteView(art.button, art.gesture)
@@ -149,12 +150,12 @@ private fun AppView(app: AppInfo) {
 
 /** Loads a built-in wallpaper; null until it is there. */
 @Composable
-fun rememberWallpaper(launcher: LauncherState, id: String): SceneArt? {
+fun rememberWallpaper(launcher: LauncherState, id: String, blur: BackgroundBlur = BackgroundBlur.Off): SceneArt? {
     var scene by remember { mutableStateOf<SceneArt?>(null) }
-    LaunchedEffect(id) {
+    LaunchedEffect(id, blur) {
         // Running through the list must not decode every picture passed.
         delay(90)
-        scene = launcher.services.artwork.wallpaper(id)
+        scene = with(launcher.services.artwork) { if (blur == BackgroundBlur.Off) wallpaper(id) else softWallpaper(id, blur) }
     }
     return scene
 }
@@ -165,8 +166,8 @@ private val PictureCorner = 30.dp
 
 /** The TV's screen in miniature: a wallpaper with [content] on it, laid out on this small canvas. */
 @Composable
-private fun PictureView(launcher: LauncherState, wallpaper: String, content: @Composable BoxScope.(SceneArt) -> Unit = {}) {
-    val scene = rememberWallpaper(launcher, wallpaper)
+private fun PictureView(launcher: LauncherState, wallpaper: String, blur: BackgroundBlur = BackgroundBlur.Off, content: @Composable BoxScope.(SceneArt) -> Unit = {}) {
+    val scene = rememberWallpaper(launcher, wallpaper, blur)
     val shown = remember { Animatable(0f) }
     LaunchedEffect(scene != null) { if (scene != null) shown.animateTo(1f, Motion.fade()) }
     Box(Modifier.size(PictureWidth, PictureHeight).softShadow(PictureCorner)) {

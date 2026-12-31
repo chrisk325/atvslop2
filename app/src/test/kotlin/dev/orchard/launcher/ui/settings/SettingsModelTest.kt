@@ -1,6 +1,7 @@
 package dev.orchard.launcher.ui.settings
 
 import android.view.KeyEvent
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.Overlay
@@ -132,6 +133,12 @@ class SettingsModelTest {
 
         choose("appearance"); choose("wallpaper"); choose("ocean")
         assertEquals("ocean", settings.wallpaper)
+        press(TvKey.Back)
+
+        choose("blur")
+        assertEquals("Light", state.top.focusedRow?.id)
+        choose("Strong")
+        assertEquals(BackgroundBlur.Strong, settings.blur)
     }
 
     @Test fun `apps that share titles can be muted one by one`() {

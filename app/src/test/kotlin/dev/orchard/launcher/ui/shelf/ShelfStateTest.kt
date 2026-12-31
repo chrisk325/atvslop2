@@ -4,6 +4,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.TestMonotonicFrameClock
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -45,7 +47,7 @@ class ShelfStateTest {
         override suspend fun scene(uri: String): SceneArt? = real.scene(uri).also { loaded += uri }
         override suspend fun appScene(app: AppInfo): SceneArt = real.appScene(app).also { loaded += app.label }
         override suspend fun wallpaper(id: String): SceneArt = real.wallpaper(id).also { loaded += "wallpaper:$id" }
-        override suspend fun softWallpaper(id: String): SceneArt = real.softWallpaper(id).also { loaded += "soft:$id" }
+        override suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt = real.softWallpaper(id, blur).also { loaded += it.key }
     }
 
     @Before fun setUp() {
@@ -129,9 +131,11 @@ class ShelfStateTest {
         shelf.exit()
         advanceTimeBy(1_000)
         assertNull(focused)
-        assertEquals("art:saltwater", stageUri)
+        assertEquals(SOFT, stageUri)
         shelf.enter()
         assertEquals("saltwater", focused)
+        advanceTimeBy(1_000)
+        assertEquals("art:saltwater", stageUri)
     }
 
     @Test fun focusFollowsATitleThatMoves() = test {
@@ -223,7 +227,7 @@ class ShelfStateTest {
     @Test fun appsWithoutTitlesCannotBeEntered() = test {
         show("com.netflix.ninja")
         assertFalse(shelf.canEnter)
-        assertEquals("its logo stands on the blurred wallpaper", "soft:dusk", stageUri)
+        assertEquals("its logo stands on the blurred wallpaper", SOFT, stageUri)
         show(FakeWorld.YOUTUBE)
         assertTrue(shelf.canEnter)
     }
@@ -257,10 +261,10 @@ class ShelfStateTest {
         for (pkg in listOf(FakeWorld.YOUTUBE, "com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.spotify.tv.android")) show(pkg, wait = 85)
         assertEquals("only the page being left is still composed", 0, shelf.pages.slots.count { it.value.app.packageName != FakeWorld.NUVIO })
         advanceTimeBy(700)
-        assertEquals(listOf("soft:dusk"), loaded)
+        assertEquals("the wallpaper just stays", emptyList<String>(), loaded)
         assertEquals(listOf("Spotify"), shelf.pages.slots.map { it.value.app.label })
         advanceTimeBy(1_000)
-        assertEquals("once at rest, what one step back would show", listOf("soft:dusk", "art:pv-coast"), loaded)
+        assertEquals("titles beside it only need their cards", emptyList<String>(), loaded)
     }
 
     @Test fun enteringRightAfterAMoveDoesNotWaitForThePage() = test {
@@ -271,11 +275,37 @@ class ShelfStateTest {
         assertTrue(shelf.pages.slots.any { it.value === shelf.page })
     }
 
+    @Test fun artworkOnlyFillsTheScreenOnceItsTitleHasTheFocus() = test {
+        show(FakeWorld.NUVIO, wait = 3_000)
+        assertEquals("in the Dock", SOFT, stageUri)
+        assertEquals("ready for the way up", listOf("art:northlight"), loaded.filter { it.startsWith("art:") })
+        shelf.enter()
+        advanceTimeBy(1_000)
+        assertEquals("art:northlight", stageUri)
+        shelf.exit()
+        advanceTimeBy(1_000)
+        assertEquals("back in the Dock", SOFT, stageUri)
+    }
+
     @Test fun theWallpaperStaysWhenDynamicBackgroundIsOff() = test {
         world.settings.update { it.copy(dynamicBackground = false) }
         show(FakeWorld.NUVIO)
-        assertEquals("wp:dusk", stageUri)
-        show("com.netflix.ninja")
-        assertEquals("but a logo is only readable over the blurred one", "soft:dusk", stageUri)
+        shelf.enter()
+        advanceTimeBy(3_000)
+        assertEquals(SOFT, stageUri)
+        assertTrue(loaded.none { it.startsWith("art:") })
+    }
+
+    @Test fun anotherBlurShowsAtOnce() = test {
+        show(FakeWorld.NUVIO)
+        world.settings.update { it.copy(blur = BackgroundBlur.Off) }
+        advanceTimeBy(1_000)
+        val scene = shelf.stage.current!!
+        assertEquals("soft:Off:dusk", scene.key)
+        assertSame("sharp behind the apps too", scene.sharp, scene.behindApps)
+    }
+
+    private companion object {
+        const val SOFT = "soft:Light:dusk"
     }
 }

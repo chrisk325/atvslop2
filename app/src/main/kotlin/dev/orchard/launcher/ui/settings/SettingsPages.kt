@@ -1,5 +1,6 @@
 package dev.orchard.launcher.ui.settings
 
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuildConfig
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.GlassTier
@@ -30,6 +31,7 @@ object SettingsPages {
         PageId.ContinueWatching -> continueWatching(facts)
         PageId.Appearance -> appearance(facts)
         PageId.Wallpaper -> wallpaper(facts)
+        PageId.BackgroundBlur -> backgroundBlur(facts)
         PageId.DefaultLauncher -> defaultLauncher(facts)
         PageId.Remote -> remote(facts)
         PageId.SwitcherButton -> switcherButton(facts)
@@ -274,12 +276,17 @@ object SettingsPages {
                 SettingsSection(listOf(
                     SettingsRow(
                         "wallpaper", "Wallpaper", Art.Picture(facts.settings.wallpaper),
-                        "The picture behind your apps, and behind apps that share no artwork.",
+                        "The picture behind your apps.",
                         value = wallpaper?.name, action = Open(PageId.Wallpaper),
                     ),
+                    SettingsRow(
+                        "blur", "Background Blur", Art.Picture(facts.settings.wallpaper, facts.settings.blur),
+                        "How soft your wallpaper is behind the top row and its titles.",
+                        value = facts.settings.blur.name, action = Open(PageId.BackgroundBlur),
+                    ),
                     toggle(
-                        facts, Flag.MatchArtwork, "Match Artwork to App", Art.Plate(Glyph.Match, PlateColor.Teal),
-                        "Fill the screen with artwork from the app you highlight in the top row. When off, your wallpaper always stays.",
+                        facts, Flag.MatchArtwork, "Artwork Behind Titles", Art.Plate(Glyph.Match, PlateColor.Teal),
+                        "Move up to a title and its artwork fills the screen. When off, your wallpaper always stays.",
                     ),
                 )),
                 SettingsSection(listOf(
@@ -324,6 +331,22 @@ object SettingsPages {
         },
         start = facts.settings.wallpaper,
     )
+
+    private fun backgroundBlur(facts: SettingsFacts): SettingsPage {
+        fun option(blur: BackgroundBlur, detail: String) = SettingsRow(
+            blur.name, blur.name, Art.Picture(facts.settings.wallpaper, blur), detail, checked = facts.settings.blur == blur, action = SettingsAction.Blur(blur),
+        )
+        return SettingsPage(
+            title = "Background Blur",
+            sections = listOf(SettingsSection(listOf(
+                option(BackgroundBlur.Off, "Your wallpaper stays sharp everywhere, also behind the rest of your apps."),
+                option(BackgroundBlur.Light, "A little out of focus, so titles and logos stand out and you still see the picture."),
+                option(BackgroundBlur.Medium, "Soft shapes, with just enough left to recognize the picture."),
+                option(BackgroundBlur.Strong, "Only the colors and the light of your wallpaper."),
+            ))),
+            start = facts.settings.blur.name,
+        )
+    }
 
     private fun defaultLauncher(facts: SettingsFacts): SettingsPage {
         val takeover = facts.homeServiceOn && facts.settings.homeButtonOverride

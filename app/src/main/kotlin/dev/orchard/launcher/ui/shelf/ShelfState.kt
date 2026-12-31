@@ -20,6 +20,7 @@ import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.ShelfAspect
@@ -115,6 +116,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         pages.show(page, now = true)
         page?.prepareNeighbours()
         heroes.show(page?.row?.focused, now = true)
+        updateScene()
         warmUp()
     }
 
@@ -231,10 +233,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
 
     private sealed interface Scene {
         data class Title(val uri: String) : Scene
-        data class Wallpaper(val id: String) : Scene
-
-        /** The wallpaper out of focus, behind an app's logo. */
-        data class Soft(val id: String) : Scene
+        data class Wallpaper(val id: String, val blur: BackgroundBlur) : Scene
     }
 
     private var scene: Scene? = null
@@ -248,14 +247,9 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
         val app = app
         // At boot, wait for the highlighted app instead of fading in a wallpaper only to replace it.
         if (app == null && !booted) return
-        val uri = page?.row?.focused?.item?.artUri
-        val next = when {
-            app == null -> Scene.Wallpaper(settings.wallpaper)
-            page?.kind != ShelfPage.Kind.Titles -> Scene.Soft(settings.wallpaper)
-            !settings.dynamicBackground -> Scene.Wallpaper(settings.wallpaper)
-            uri != null -> Scene.Title(uri)
-            else -> Scene.Soft(settings.wallpaper)
-        }
+        // The Dock always stands on the wallpaper; a title brings up its artwork once it has the focus itself.
+        val uri = if (entered && settings.dynamicBackground) page?.row?.focused?.item?.artUri else null
+        val next = if (uri != null) Scene.Title(uri) else Scene.Wallpaper(settings.wallpaper, settings.blur)
         if (next == scene) return
         scene = next
         titleScene = null
@@ -275,12 +269,12 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
             // Over a slow network the wallpaper stands in, rather than the artwork of the title before.
             val late = launch {
                 delay(if (stage.current == null) FIRST_LATE_MS else LATE_MS)
-                stage.show(artwork.softWallpaper(settings.wallpaper), drifts = false)
+                stage.show(artwork.softWallpaper(settings.wallpaper, settings.blur), drifts = false)
             }
             titleScene = artwork.scene(next.uri)
             late.cancel()
         }
-        titleScene ?: if (next is Scene.Wallpaper) artwork.wallpaper(next.id) else artwork.softWallpaper(settings.wallpaper)
+        titleScene ?: artwork.softWallpaper(settings.wallpaper, settings.blur)
     }
 
     /** Once everything has come to rest, decodes what one more step to either side would show. The loader bounds it. */
@@ -295,9 +289,10 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
     private suspend fun loadNeighbours() {
         val row = page?.row
         if (entered && row != null) {
-            for (step in intArrayOf(1, -1)) row.cards.getOrNull(row.index + step)?.item?.artUri?.let { services.artwork.scene(it) }
+            if (settings.dynamicBackground) for (step in intArrayOf(1, -1)) row.cards.getOrNull(row.index + step)?.item?.artUri?.let { services.artwork.scene(it) }
             return
         }
+        if (settings.dynamicBackground) row?.focused?.item?.artUri?.let { services.artwork.scene(it) }
         val dock = launcher.layout.dock
         val here = dock.indexOf(app?.id)
         if (here < 0) return
@@ -313,7 +308,6 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
                 val width = ShelfMetrics.pixels(ShelfMetrics.cardWidth(item, height), density)
                 item.artUri?.let { services.artwork.thumbnail(it, width, ShelfMetrics.pixels(height, density)) }
             }
-            if (settings.dynamicBackground) items.first().artUri?.let { services.artwork.scene(it) }
         }
     }
 

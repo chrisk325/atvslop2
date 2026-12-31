@@ -17,15 +17,22 @@ enum class GlassQuality {
     Reduced,
 }
 
+/** How far out of focus the wallpaper is behind the Dock. */
+enum class BackgroundBlur {
+    /** Sharp behind the apps as well. */
+    Off, Light, Medium, Strong
+}
+
 @Immutable
 @Serializable
 data class LauncherSettings(
     /** 5 matches Apple TV; 6 gives smaller icons. Also the Dock's capacity. */
     val columns: Int = 5,
     val glass: GlassQuality = GlassQuality.Auto,
-    /** Id of a built-in wallpaper, shown behind the grid and for apps without artwork. */
+    /** Id of a built-in wallpaper. */
     val wallpaper: String = "dusk",
-    /** Follow the highlighted app's artwork instead of always showing [wallpaper]. */
+    val blur: BackgroundBlur = BackgroundBlur.Light,
+    /** Fill the screen with a title's artwork while it is focused, instead of always showing [wallpaper]. */
     val dynamicBackground: Boolean = true,
     val showContinueWatching: Boolean = true,
     /** Show other titles an app publishes (its Android TV channels) below Continue Watching. */

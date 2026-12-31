@@ -240,7 +240,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
         val layoutBefore = launcher.layout
         when (action) {
             is SettingsAction.Open -> push(action.page)
-            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background,
+            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background, is SettingsAction.Blur,
             is SettingsAction.ScreensaverAfter, is SettingsAction.ToggleTitles, SettingsAction.ForgetButton ->
                 if (before.after(action) != before) launcher.services.settings.update { it.after(action) }
             is SettingsAction.ToggleDock, is SettingsAction.ToggleHidden ->

@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.data.LogoPainter
 import dev.orchard.launcher.data.Picture
@@ -200,14 +201,16 @@ class FakeArtwork : ArtworkLoader {
         val picture = Picture.all.firstOrNull { it.wallpaper.id == id } ?: Picture.all.first()
         make("wp:$id", BitmapFactory.decodeResource(RuntimeEnvironment.getApplication().resources, picture.resource, BitmapFactory.Options().apply { inScaled = false }))
     }
-    override suspend fun softWallpaper(id: String): SceneArt {
+    override suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt {
         val sharp = wallpaper(id)
-        return scenes.getOrPut("soft:$id") {
-            SceneArt("soft:$id", Blur.backdrop(sharp.sharp.asAndroidBitmap()).asImageBitmap(), sharp.blurred, sharp.accent)
+        val key = "soft:$blur:$id"
+        return scenes.getOrPut(key) {
+            val picture = Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).asImageBitmap()
+            SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == BackgroundBlur.Off) picture else sharp.blurred)
         }
     }
     override suspend fun logo(app: AppInfo): ImageBitmap? = logos.getOrPut(app.id) {
-        FakeArt.banner(app.art.tile)?.let { LogoPainter.lift(BitmapDrawable(Resources.getSystem(), it))?.asImageBitmap() }
+        FakeArt.banner(app.art.tile)?.takeUnless { LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap()) }?.let { LogoPainter.lift(BitmapDrawable(Resources.getSystem(), it))?.asImageBitmap() }
     }
     override val wallpapers = Picture.all.map { it.wallpaper }
     private fun make(key: String, bmp: android.graphics.Bitmap) = SceneArt(key, bmp.asImageBitmap(), Blur.bake(bmp).asImageBitmap(), Color(0xFF5E7CE2))

@@ -31,6 +31,7 @@ import coil3.toBitmap
 import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.toGpu
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.ArtworkLoader
 import dev.orchard.launcher.model.SceneArt
@@ -71,9 +72,8 @@ class CoilArtworkLoader(
     private val scenes = LruCache<String, SceneArt>(SCENES)
     private val logos = LruCache<String, Logo>(LOGOS)
 
-    /** The chosen wallpaper out of focus, and its id. Next to nothing in size, and behind every app without titles. */
-    @Volatile
-    private var soft: Pair<String, SceneArt>? = null
+    /** The chosen wallpaper as it is behind the Dock, and one more for trying out another blur in Settings. */
+    private val soft = LruCache<String, SceneArt>(2)
 
     /** Work under way, shared by everyone who asks for the same thing. */
     private class Flight(val result: Deferred<Any?>) {
@@ -104,6 +104,7 @@ class CoilArtworkLoader(
         thumbnails.trimToSize(bytes)
         scenes.trimToSize(sceneCount)
         logos.trimToSize(sceneCount)
+        soft.trimToSize(1)
     }
 
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbnails[thumbnailKey(uri, width, height)]
@@ -145,21 +146,23 @@ class CoilArtworkLoader(
 
     override val wallpapers: List<Wallpaper> = Picture.all.map { it.wallpaper }
 
-    override suspend fun softWallpaper(id: String): SceneArt {
-        soft?.let { (of, scene) -> if (of == id) return scene }
+    override suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt {
+        val key = "soft:$blur:$id"
+        soft[key]?.let { return it }
         val sharp = wallpaper(id)
-        val scene = shared<SceneArt>("soft:$id") {
-            val blurred = Blur.backdrop(sharp.sharp.asAndroidBitmap())
-            SceneArt("soft:${sharp.key}", blurred.toGpu(), sharp.blurred, sharp.accent)
-        } ?: return sharp
-        soft = id to scene
-        return scene
+        return shared<SceneArt>(key) {
+            soft[key] ?: Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).toGpu().let { picture ->
+                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == BackgroundBlur.Off) picture else sharp.blurred)
+            }.also { soft.put(key, it) }
+        } ?: sharp
     }
 
     override suspend fun logo(app: AppInfo): ImageBitmap? {
         // An app update can bring a new logo, and always a new tile.
         logos[app.id]?.let { if (it.tile === app.art.tile) return it.image }
-        val image = shared("logo:${app.id}") { artOf(app)?.let(LogoPainter::lift)?.toGpu() }
+        val image = shared("logo:${app.id}") {
+            if (LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap())) null else artOf(app)?.let(LogoPainter::lift)?.toGpu()
+        }
         logos.put(app.id, Logo(app.art.tile, image))
         return image
     }

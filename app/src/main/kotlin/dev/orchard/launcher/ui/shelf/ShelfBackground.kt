@@ -40,7 +40,7 @@ fun ShelfBackground(launcher: LauncherState) {
             }
             drawScrims(launcher)
         }
-        if (veil > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * veil, Dimmed) }
+        if (veil > 0f) stage.layers.fastForEach { drawFull(it.art.behindApps, it.alpha.value * veil, Dimmed) }
     })
 }
 

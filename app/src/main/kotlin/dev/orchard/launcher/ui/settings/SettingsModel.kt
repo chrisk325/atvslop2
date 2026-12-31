@@ -2,6 +2,7 @@ package dev.orchard.launcher.ui.settings
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.model.AppInfo
@@ -20,7 +21,7 @@ enum class PageId {
     Root,
     HomeScreen, TopRow, IconSize, HiddenApps, ResetLayout,
     ContinueWatching,
-    Appearance, Wallpaper,
+    Appearance, Wallpaper, BackgroundBlur,
     DefaultLauncher,
     Remote, SwitcherButton,
     ScreenSaver,
@@ -64,7 +65,7 @@ data class SettingsRow(
 sealed interface Art {
     data class Plate(val glyph: Glyph, val color: PlateColor) : Art
     data class App(val id: String) : Art
-    data class Picture(val wallpaper: String) : Art
+    data class Picture(val wallpaper: String, val blur: BackgroundBlur = BackgroundBlur.Off) : Art
 
     /** Home in miniature, at this many columns. */
     data class Home(val columns: Int) : Art
@@ -97,6 +98,7 @@ sealed interface SettingsAction {
     data class Columns(val count: Int) : SettingsAction
     data class Glass(val quality: GlassQuality) : SettingsAction
     data class Background(val wallpaper: String) : SettingsAction
+    data class Blur(val blur: BackgroundBlur) : SettingsAction
     data class ScreensaverAfter(val minutes: Int) : SettingsAction
     data class ToggleTitles(val packageName: String) : SettingsAction
     data class ToggleDock(val appId: String) : SettingsAction
@@ -136,6 +138,7 @@ fun LauncherSettings.after(action: SettingsAction): LauncherSettings = when (act
     is SettingsAction.Columns -> copy(columns = action.count)
     is SettingsAction.Glass -> copy(glass = action.quality)
     is SettingsAction.Background -> copy(wallpaper = action.wallpaper)
+    is SettingsAction.Blur -> copy(blur = action.blur)
     is SettingsAction.ScreensaverAfter -> copy(screensaverMinutes = action.minutes)
     SettingsAction.ForgetButton -> copy(switcherButton = SpareButtons.NONE)
     is SettingsAction.ToggleTitles ->

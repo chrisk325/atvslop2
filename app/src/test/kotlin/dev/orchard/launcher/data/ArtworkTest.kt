@@ -5,6 +5,7 @@ import android.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import dev.orchard.launcher.model.BackgroundBlur
 import dev.orchard.launcher.design.Hardware
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.model.AppInfo
@@ -27,6 +28,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import kotlin.math.abs
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetAddress
@@ -156,10 +158,18 @@ class ArtworkTest {
             assertEquals(picture.id, 16 / 9f, scene.sharp.width / scene.sharp.height.toFloat(), 0.01f)
             assertTrue(picture.id, picture.credit.isNotEmpty())
         }
-        val soft = loader.softWallpaper("valley")
-        assertEquals("soft:wallpaper:valley", soft.key)
-        assertSame(soft, loader.softWallpaper("valley"))
-        assertEquals(240, soft.sharp.width)
+        val soft = BackgroundBlur.entries.map { blur ->
+            loader.softWallpaper("valley", blur).also {
+                assertEquals("soft:$blur:valley", it.key)
+                assertSame(it, loader.softWallpaper("valley", blur))
+            }
+        }
+        assertEquals(listOf(1920, 480, 240, 240), soft.map { it.sharp.width })
+        val detail = soft.map { scene ->
+            val small = Bitmap.createScaledBitmap(scene.sharp.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, false), 240, 135, true)
+            (0 until 135).sumOf { y -> (1 until 240).sumOf { x -> abs(Color.green(small.getPixel(x, y)) - Color.green(small.getPixel(x - 1, y))) } }
+        }
+        assertEquals("each is softer than the one before: $detail", detail.sortedDescending(), detail)
         val dir = File(System.getProperty("captures.dir") ?: "../captures").apply { mkdirs() }
         assertEquals(1280, loader.wallpaper("ocean").sharp.width)
         assertEquals("wallpaper:dusk", loader.wallpaper("from a newer version").key)

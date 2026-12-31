@@ -70,8 +70,8 @@ interface ArtworkLoader {
 
     val wallpapers: List<Wallpaper>
 
-    /** The same wallpaper out of focus, sharp nowhere: what an app's logo stands on. */
-    suspend fun softWallpaper(id: String): SceneArt
+    /** The same wallpaper as it is behind the Dock: out of focus by [blur], and never too bright for a white logo. */
+    suspend fun softWallpaper(id: String, blur: BackgroundBlur): SceneArt
 
     /** An app's logo by itself, to stand on a wallpaper. Null if its icon only works as a whole. */
     suspend fun logo(app: AppInfo): ImageBitmap?

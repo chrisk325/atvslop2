@@ -37,7 +37,10 @@ Many Google TV builds keep giving Home to the stock launcher whatever you choose
 
 Android TV has a shared database that apps write to: *Watch Next* for things you started, and *channels* for
 recommendations. Orchard shows, per app, whatever that app publishes there. NuvioTV publishes both. An app that publishes
-nothing gets its logo over the blurred wallpaper instead; there is no way for a launcher to look inside it.
+nothing gets its logo there instead; there is no way for a launcher to look inside it.
+
+The Dock stands on your wallpaper, slightly blurred (**Settings → Appearance → Background Blur**). Move up to a title and its artwork
+fills the screen.
 
 **TizenTube** publishes nothing, because it wraps YouTube's TV site. If SmartTube or the YouTube app is installed too and signed in,
 Orchard shows their rows for TizenTube as well and plays the videos there. SmartTube is preferred when both are.
