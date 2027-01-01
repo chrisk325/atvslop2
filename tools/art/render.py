@@ -360,6 +360,31 @@ def orchard(rng):
     return im
 
 
+def silk(base, folds, light):
+    """Sheets of light silk folded over each other, as on the desktops of recent Macs.
+
+    `folds`, back to front: (height, rise, swing, phase, colour along the crest, colour in the depth, softness).
+    """
+    def paint(rng):
+        x, y = grid()
+        img = ramp(np.clip(y * 0.75 + x * 0.25, 0, 1), [0, 0.5, 1], base)
+        for i, (height, rise, swing, phase, crest, depth, soft) in enumerate(folds):
+            edge = height - rise * x + swing * np.sin(x * np.pi * (1.15 + 0.22 * i) + phase) + swing * 0.35 * np.sin(x * np.pi * 2.6 + phase * 1.7)
+            inside = y - edge
+            # A sharp fold on top which then falls off into its own shadow.
+            cover = np.clip(inside / 0.0016 + 0.5, 0, 1)[..., None]
+            shade = np.exp(-np.clip(-inside, 0, None) / 0.055)[..., None]
+            img = img * (1 - 0.42 * shade * (inside < 0)[..., None])
+            t = 1 - np.exp(-np.clip(inside, 0, None) / soft)
+            sheen = 0.5 + 0.5 * np.sin(x * np.pi * (1.4 + i * 0.3) + phase * 2.3)
+            body = ramp(np.clip(t * (0.72 + 0.28 * sheen), 0, 1), [0, 0.38, 1], [crest, crest, depth])
+            lit = np.exp(-np.clip(inside, 0, None) / 0.012)[..., None] * (0.25 + 0.75 * sheen[..., None])
+            body = body + (rgb([light]) ** 2.2)[0] * lit * 0.5
+            img = img * (1 - cover) + body * cover
+        return img
+    return paint
+
+
 def bokeh(colors, base):
     def paint(rng):
         x, y = grid()
@@ -375,6 +400,26 @@ def bokeh(colors, base):
 
 
 WALL = dict(dusk=dusk, ocean=ocean, aurora=aurora, dunes=dunes, graphite=graphite, bloom=bloom)
+WALL |= dict(
+    tide=silk(["0a1a5e", "1b4fd0", "4db4ff"], [
+        (0.34, 0.22, 0.10, 0.4, "8fe3ff", "1646c8", 0.22), (0.56, 0.34, 0.12, 1.5, "39a0ff", "0b1f8a", 0.24),
+        (0.80, 0.30, 0.13, 2.6, "7cf0e8", "0a3fb4", 0.20), (1.02, 0.26, 0.10, 3.9, "2c6bff", "050d4a", 0.20)], "ffffff"),
+    ember=silk(["2a0a3c", "7a1550", "e2453c"], [
+        (0.30, 0.16, 0.13, 2.2, "ffb36b", "c22a4e", 0.24), (0.54, 0.30, 0.12, 3.3, "ff6a3d", "7c124e", 0.22),
+        (0.79, 0.34, 0.12, 4.6, "ffd08a", "d23a3a", 0.20), (1.04, 0.30, 0.12, 5.7, "b81f5e", "24083c", 0.20)], "fff0d8"),
+    iris=silk(["12093a", "4320a8", "b45cff"], [
+        (0.36, 0.26, 0.12, 3.6, "ff9de2", "6a2ae0", 0.24), (0.58, 0.20, 0.14, 4.7, "8a7bff", "2a0f8c", 0.22),
+        (0.80, 0.32, 0.12, 0.3, "ff7ab8", "7a1fb8", 0.20), (1.02, 0.22, 0.12, 1.5, "5b3df0", "10063c", 0.20)], "fff0ff"),
+    mint=silk(["04262c", "0b6a66", "54d6a8"], [
+        (0.32, 0.20, 0.12, 5.0, "c6ffd6", "1a9a84", 0.24), (0.56, 0.28, 0.12, 0.2, "3fd0b0", "06565e", 0.22),
+        (0.80, 0.34, 0.12, 1.3, "e8ffb0", "2fa878", 0.20), (1.03, 0.26, 0.12, 2.6, "128a86", "03222c", 0.20)], "ffffff"),
+    midnight=silk(["05060d", "0e1326", "1e2a4c"], [
+        (0.36, 0.24, 0.12, 1.1, "4a63a8", "0f1730", 0.20), (0.58, 0.30, 0.12, 2.3, "2b3c74", "080c1c", 0.22),
+        (0.80, 0.30, 0.12, 3.4, "6b7fc0", "141d3e", 0.18), (1.02, 0.24, 0.12, 4.6, "26336a", "04060e", 0.20)], "b8c8ff"),
+    opal=silk(["8fa8d8", "c9b8e6", "ffd9d0"], [
+        (0.34, 0.22, 0.12, 4.1, "ffffff", "b0b6e8", 0.26), (0.57, 0.28, 0.12, 5.3, "ffe3ec", "9aa4de", 0.24),
+        (0.80, 0.30, 0.12, 0.6, "fff6e0", "d8a8cc", 0.22), (1.02, 0.26, 0.12, 1.8, "d4dcff", "7f8cd0", 0.22)], "ffffff"),
+)
 ART = {
     "northlight": peaks(["0a1730", "2b5480", "9cc4d8", "9cc4d8"], (0.72, 0.30, "cfe6ff", 0.028, "f4faff"), [("5f86a6", "a9c8d8"), ("38597a", "6f95ae"), ("1a3350", "2c4b68"), ("0a1828", "0a1828")], "e8f6ff", moon=True, snow=True),
     "saltwater": ocean,

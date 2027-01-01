@@ -251,6 +251,7 @@ class ShelfState(private val launcher: LauncherState) : KeyTarget {
     private var warmUpJob: Job? = null
 
     private fun updateScene() {
+        if (settings.prism) return
         val app = app
         // At boot, wait for the highlighted app instead of fading in a wallpaper only to replace it.
         if (app == null && !booted) return

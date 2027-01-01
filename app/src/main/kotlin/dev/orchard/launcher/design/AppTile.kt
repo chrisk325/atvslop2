@@ -20,10 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -45,7 +51,16 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** User-tunable parts of the focus effect. */
-class TileStyle(val tilt: Boolean = true, val scale: Float = Tv.FocusScale)
+class TileStyle(
+    val tilt: Boolean = true,
+    val scale: Float = Tv.FocusScale,
+    /** Draws a ring of light around what has the focus, glowing in this colour; null = none. */
+    val ring: (() -> Color)? = null,
+    /** Light that slides across a focused tile. */
+    val gloss: Boolean = true,
+    /** Names stand below all tiles, not only the focused one. */
+    val labels: Boolean = false,
+)
 
 val LocalTileStyle = staticCompositionLocalOf { TileStyle() }
 
@@ -238,11 +253,24 @@ fun FocusTile(
                 .drawBehind { face() }
         ) {
             // A layer of its own: the light moves with every frame, the face below it is painted once.
-            Spacer(Modifier.matchParentSize().graphicsLayer {}.gloss(motion, corner))
+            if (style.gloss) Spacer(Modifier.matchParentSize().graphicsLayer {}.gloss(motion, corner))
+            val ring = style.ring
+            if (ring != null) Spacer(Modifier.matchParentSize().focusRing(corner, ring) { motion.focus.value.coerceIn(0f, 1f) })
         }
         if (label != null) {
             // Laid out only once it is needed, so tiles that never had the focus stay a single quad.
-            if (motion.named) {
+            if (style.labels) {
+                TvLine(
+                    text = label,
+                    style = SmallLabelStyle,
+                    width = width.value + 20f,
+                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 50.dp).graphicsLayer {
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                        alpha = 0.72f + 0.28f * motion.focus.value.coerceIn(0f, 1f)
+                        translationY = (scale() - 1f) * height.toPx() * 0.5f
+                    },
+                )
+            } else if (motion.named) {
                 TvLine(
                     text = label,
                     style = LabelStyle,
@@ -262,9 +290,35 @@ fun FocusTile(
     }
 }
 
+/**
+ * A white line around the element with a glow of [color] outside it. Painted once per colour; [shown] only changes how
+ * opaque its layer is, so handing the ring from tile to tile re-records nothing.
+ */
+internal fun Modifier.focusRing(corner: Dp, color: () -> Color, shown: () -> Float): Modifier = this
+    .graphicsLayer {
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+        alpha = shown()
+    }
+    .drawBehind {
+        val glow = TileBaker.glow(size.width.toInt(), size.height.toInt(), corner.toPx())
+        val pad = size.height * TileBaker.SHADOW_PAD
+        drawImage(
+            glow,
+            dstOffset = IntOffset(-pad.toInt(), -pad.toInt()),
+            dstSize = IntSize((size.width + pad * 2).toInt(), (size.height + pad * 2).toInt()),
+            alpha = 0.9f, colorFilter = ColorFilter.tint(color()), filterQuality = FilterQuality.Low,
+        )
+        val line = 4.dp.toPx()
+        val out = line / 2 + 4.dp.toPx()
+        drawRoundRect(
+            Color.White, Offset(-out, -out), Size(size.width + out * 2, size.height + out * 2), CornerRadius(corner.toPx() * 1.12f + out), style = Stroke(line),
+        )
+    }
+
 /** The name under a focused tile, and how much wider than the tile it may be, in points. */
 internal val LabelStyle = TvType.Body
 internal const val LABEL_OVERHANG = 32f
+private val SmallLabelStyle = TvType.Caption2
 
 private val Never = { false }
 
@@ -301,6 +355,7 @@ fun AppTile(
     width: Dp,
     height: Dp,
     modifier: Modifier = Modifier,
+    corner: Dp = height * Tv.IconCorner,
     pressed: Boolean = false,
     lifted: Boolean = false,
     jiggle: State<Float>? = null,
@@ -308,7 +363,7 @@ fun AppTile(
     motion: TileMotion = remember { TileMotion() },
 ) {
     FocusTile(
-        focused = { focused }, width = width, height = height, modifier = modifier, label = label, pressed = { pressed },
+        focused = { focused }, width = width, height = height, modifier = modifier, corner = corner, label = label, pressed = { pressed },
         lifted = { lifted }, jiggle = jiggle, jiggleSeed = jiggleSeed, motion = motion,
     ) { drawTile(art) }
 }

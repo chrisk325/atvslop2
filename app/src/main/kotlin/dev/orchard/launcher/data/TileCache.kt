@@ -57,15 +57,23 @@ internal class TileCache(private val dir: File) {
         val options = BitmapFactory.Options().apply {
             inPreferredConfig = if (Hardware.disabled) Bitmap.Config.ARGB_8888 else Bitmap.Config.HARDWARE
         }
-        val bitmap = runCatching { BitmapFactory.decodeFile(File(dir, entry.file).path, options) }.getOrNull() ?: return null
-        return TileArt(bitmap.asImageBitmap(), Color(entry.accent), Color(entry.deep))
+        fun read(name: String) = runCatching { BitmapFactory.decodeFile(File(dir, name).path, options) }.getOrNull()
+        val tile = read(entry.file) ?: return null
+        val plate = read(beside(entry.file, "plate")) ?: return null
+        val square = read(beside(entry.file, "square")) ?: return null
+        return TileArt(tile.asImageBitmap(), Color(entry.accent), Color(entry.deep), plate.asImageBitmap(), square.asImageBitmap())
     }
 
-    /** Stores [tile] and describes it with [entry], which gets the name of its file. */
-    fun save(id: String, stamp: String, tile: Bitmap, entry: (file: String) -> Entry) {
+    /** The other shapes of an icon lie next to its tile, under names of their own. */
+    private fun beside(file: String, shape: String) = file.removeSuffix(".png") + "-$shape.png"
+
+    /** Stores [tile], [plate] and [square] and describes them with [entry], which gets the name of the tile's file. */
+    fun save(id: String, stamp: String, tile: Bitmap, plate: Bitmap, square: Bitmap, entry: (file: String) -> Entry) {
         val file = File(dir, "${Integer.toHexString(id.hashCode())}-${Integer.toHexString(stamp.hashCode())}.png")
         try {
             file.outputStream().use { tile.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(dir, beside(file.name, "plate")).outputStream().use { plate.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            File(dir, beside(file.name, "square")).outputStream().use { square.compress(Bitmap.CompressFormat.PNG, 100, it) }
             entries[id] = entry(file.name)
             dirty = true
         } catch (e: Exception) {
@@ -83,7 +91,7 @@ internal class TileCache(private val dir: File) {
             val temp = File(dir, "index.tmp")
             temp.writeText(Json.encodeToString(Index(baker, entries.toMap())))
             temp.renameTo(indexFile)
-            val used = entries.values.mapTo(HashSet()) { it.file } + indexFile.name
+            val used = entries.values.flatMapTo(HashSet()) { listOf(it.file, beside(it.file, "plate"), beside(it.file, "square")) } + indexFile.name
             dir.listFiles()?.forEach { if (it.name !in used) it.delete() }
         } catch (e: Exception) {
             Log.w("Orchard", "Could not save the tile index", e)
@@ -92,6 +100,6 @@ internal class TileCache(private val dir: File) {
 
     private companion object {
         /** Raise when tiles are painted differently. */
-        const val BAKER_VERSION = 2
+        const val BAKER_VERSION = 3
     }
 }

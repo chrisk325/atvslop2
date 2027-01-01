@@ -23,13 +23,14 @@ import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.UiSound
+import dev.orchard.launcher.ui.prism.SidePanel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Where each row of a page goes, in canvas points from the top of the list. */
-class ListLayout(page: SettingsPage) {
+class ListLayout(page: SettingsPage, private val row: Float = ROW, private val gap: Float = ROW_GAP) {
     val rowTops = FloatArray(page.rows.size)
     /** Top of each section's header text; NaN where there is none. */
     val headerTops = FloatArray(page.sections.size)
@@ -43,17 +44,17 @@ class ListLayout(page: SettingsPage) {
             headerTops[i] = if (section.header != null) y.also { y += HEADER } else Float.NaN
             section.rows.forEach { _ ->
                 rowTops[index++] = y
-                y += ROW + ROW_GAP
+                y += row + gap
             }
-            y -= ROW_GAP
+            y -= gap
         }
         height = y
     }
 
     /** Keeps the focused row near the middle, without scrolling past either end. */
-    fun scrollFor(row: Int, viewport: Float): Float {
-        if (height <= viewport || row !in rowTops.indices) return 0f
-        return (rowTops[row] + ROW / 2 - viewport / 2).coerceIn(0f, height - viewport)
+    fun scrollFor(index: Int, viewport: Float): Float {
+        if (height <= viewport || index !in rowTops.indices) return 0f
+        return (rowTops[index] + row / 2 - viewport / 2).coerceIn(0f, height - viewport)
     }
 
     companion object {
@@ -65,9 +66,9 @@ class ListLayout(page: SettingsPage) {
 }
 
 @Stable
-class PageEntry(val id: PageId, val serial: Int, isRoot: Boolean, build: () -> SettingsPage) {
+class PageEntry(val id: PageId, val serial: Int, isRoot: Boolean, private val side: Boolean, build: () -> SettingsPage) {
     val page by derivedStateOf(build)
-    val layout by derivedStateOf { ListLayout(page) }
+    val layout by derivedStateOf { if (side) ListLayout(page, SidePanel.ROW, SidePanel.ROW_GAP) else ListLayout(page) }
 
     /** Rows come and go as settings change; the focused index stays within what is there. */
     private var wanted by mutableIntStateOf(page.rows.indexOfFirst { it.id == page.start }.coerceAtLeast(0))
@@ -76,7 +77,7 @@ class PageEntry(val id: PageId, val serial: Int, isRoot: Boolean, build: () -> S
 
     /** Where the list begins and how much of it fits. */
     val top: Float get() = if (id == PageId.TopRow) 404f else 196f
-    val viewport: Float get() = 1080f - 60f - top
+    val viewport: Float get() = if (side) SidePanel.VIEWPORT else 1080f - 60f - top
 
     val scroll = Moving(layout.scrollFor(focus, viewport))
 
@@ -102,7 +103,7 @@ private class SystemStatus(
 class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val overlay: Overlay.Settings) : KeyTarget {
     /** The tile this grew out of, or where that tile has gone since: a new icon size or Dock moves it. Null if it is out of sight. */
     fun tile(): Rect? = Snapshot.withoutReadObservation {
-        if (overlay.anchor != null && entry.closing && entry.presence.value == 1f) launcher.home.rectOf(BuiltIn.Settings) else overlay.anchor
+        if (overlay.anchor != null && entry.closing && entry.presence.value == 1f) launcher.surface.rectOf(BuiltIn.Settings) else overlay.anchor
     }
 
     private val system = launcher.services.system
@@ -157,17 +158,19 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     }
 
     private var serial = 0
-    val pages = mutableStateListOf(newPage(PageId.Root))
+    val pages = mutableStateListOf(newPage(PageId.Root)).apply {
+        overlay.page?.takeIf { it != PageId.Root }?.let { add(newPage(it).also { page -> page.shown.snapTo(1f) }) }
+    }
     val top: PageEntry get() = pages.last { !it.leaving }
     val dock = DockEditor(launcher)
 
     /** The Dock preview above the list has focus instead of a row. */
-    val inDock: Boolean get() = top.id == PageId.TopRow && dock.focused
+    val inDock: Boolean get() = !entry.prism && top.id == PageId.TopRow && dock.focused
 
     var pressed by mutableStateOf(false)
         private set
 
-    private fun newPage(id: PageId) = PageEntry(id, serial++, isRoot = id == PageId.Root) { SettingsPages.build(id, facts) }
+    private fun newPage(id: PageId) = PageEntry(id, serial++, isRoot = id == PageId.Root, side = entry.prism) { SettingsPages.build(id, facts) }
 
     /** Things that may have changed while the user was in one of Android's screens. Each is a call to another process. */
     suspend fun recheck() {
@@ -243,7 +246,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
         }
         return when {
             isMove(key, phase) -> when (key) {
-                TvKey.Up -> move(-1) || phase == KeyPhase.Press && top.id == PageId.TopRow && dock.enter()
+                TvKey.Up -> move(-1) || phase == KeyPhase.Press && top.id == PageId.TopRow && !entry.prism && dock.enter()
                 TvKey.Down -> move(1)
                 else -> false
             }
@@ -278,7 +281,8 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
         val layoutBefore = launcher.layout
         when (action) {
             is SettingsAction.Open -> push(action.page)
-            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background, is SettingsAction.Blur, is SettingsAction.Degrees, is SettingsAction.WeatherIn,
+            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Wear, is SettingsAction.Light,
+            is SettingsAction.OnBar, is SettingsAction.BarBackground, SettingsAction.ResetBar, is SettingsAction.Glass, is SettingsAction.Background, is SettingsAction.Blur, is SettingsAction.Degrees, is SettingsAction.WeatherIn,
             is SettingsAction.ScreensaverAfter, is SettingsAction.ToggleTitles, SettingsAction.ForgetButton ->
                 if (before.after(action) != before) launcher.services.settings.update { it.after(action) }
             is SettingsAction.ToggleDock, is SettingsAction.ToggleHidden ->
@@ -292,7 +296,7 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
             SettingsAction.ArrangeApps -> {
                 val first = launcher.layout.grid.firstOrNull()?.key ?: launcher.layout.dock.firstOrNull() ?: return
                 launcher.closeAll()
-                launcher.home.beginEditing(first)
+                launcher.surface.beginEditing(first)
             }
             SettingsAction.ResetLayout -> {
                 launcher.services.layout.reset()

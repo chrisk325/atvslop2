@@ -51,11 +51,13 @@ import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.drawRim
 import dev.orchard.launcher.design.drawTile
+import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.ui.prism.PanelTint
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
@@ -120,7 +122,7 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
     private fun open() {
         val app = cards.getOrNull(index) ?: return
         launcher.launch(
-            app, SwitcherDeck.front * density, posters[app.id] ?: app.art.tile, SwitcherDeck.RADIUS * density,
+            app, deck().front * density, posters[app.id] ?: app.art.tile, deck().radius * density,
             pressed = press.value * (1f - SwitcherDeck.PRESSED) / PRESS_DEPTH,
         )
         // The deck stays where it is and sinks into the dark; it leaves once the app covers it, or not at all if Back takes the app back.
@@ -156,24 +158,73 @@ class SwitcherState(val launcher: LauncherState, val entry: OverlayEntry) : KeyT
 }
 
 /** Where a card sits, by how many places it is from the front. In points. */
-internal object SwitcherDeck {
+internal interface Deck {
+    val front: Rect
+
+    /** Places away from the front at which a card is out of sight. */
+    val reach: Float
+    fun offsetX(distance: Float): Float
+    fun scale(distance: Float): Float
+
+    /** Corners of the front card. */
+    val radius: Float get() = SwitcherDeck.RADIUS
+
+    /** Top of the button that closes all. */
+    val buttonTop: Float get() = 936f
+
+    /** Cards come up from below instead of in from the side. */
+    val rises: Boolean get() = false
+
+    /** How much darker a card is than the front one. */
+    fun shade(distance: Float): Float = 0.42f * ramp(abs(distance), 0f, 1f)
+}
+
+internal fun SwitcherState.deck(): Deck = if (entry.prism) TrayDeck else SwitcherDeck
+
+internal object SwitcherDeck : Deck {
     const val WIDTH = 1100f
     const val HEIGHT = 619f
     const val RADIUS = 40f
     const val PRESSED = 0.965f
     private const val CENTER_Y = 566f
-    val front = Rect(Offset((Canvas.width - WIDTH) / 2, CENTER_Y - HEIGHT / 2), Size(WIDTH, HEIGHT))
+    override val front = Rect(Offset((Canvas.width - WIDTH) / 2, CENTER_Y - HEIGHT / 2), Size(WIDTH, HEIGHT))
+    override val reach = 2.6f
 
     /**
      * Moves quickly out to the side and then barely further. Half a place away two cards stand edge to edge, which is
      * when they trade places in depth, so neither is ever seen jumping in front of the other.
      */
-    fun offsetX(distance: Float): Float {
+    override fun offsetX(distance: Float): Float {
         val d = abs(distance)
         return sign(distance) * (470f * (1 - exp(-7f * d)) + 10f * d + 52f * d * d)
     }
 
-    fun scale(distance: Float): Float = 0.735f.pow(abs(distance))
+    override fun scale(distance: Float): Float = 0.735f.pow(abs(distance))
+}
+
+/** Prism's: a film strip of cards on a tray that comes up from the bottom of the screen. */
+internal object TrayDeck : Deck {
+    private const val WIDTH = 590f
+    private const val HEIGHT = WIDTH * SwitcherDeck.HEIGHT / SwitcherDeck.WIDTH
+    private const val CENTER_Y = 752f
+    private const val SMALL = 0.8f
+    private const val GAP = 40f
+    val tray = Rect(Offset(28f, 436f), Size(Canvas.width - 56f, Canvas.height - 436f - 28f))
+    override val front = Rect(Offset((Canvas.width - WIDTH) / 2, CENTER_Y - HEIGHT / 2), Size(WIDTH, HEIGHT))
+    override val reach = 2.1f
+    override val radius = 24f
+    override val buttonTop = 952f
+    override val rises = true
+
+    /** Neighbours keep the same distance from edge to edge while they grow and shrink. */
+    override fun offsetX(distance: Float): Float {
+        val d = abs(distance)
+        val first = WIDTH * (1f + SMALL) / 2f + GAP
+        return sign(distance) * (first * d.coerceAtMost(1f) + (WIDTH * SMALL + GAP) * (d - 1f).coerceAtLeast(0f))
+    }
+
+    override fun scale(distance: Float): Float = 1f - (1f - SMALL) * abs(distance).coerceAtMost(1f)
+    override fun shade(distance: Float): Float = 0.30f * ramp(abs(distance), 0f, 1f)
 }
 
 @Composable
@@ -191,6 +242,7 @@ fun Switcher(state: SwitcherState) {
     val inFront by remember { derivedStateOf { position.value.roundToInt() } }
 
     Box(Modifier.fillMaxSize()) {
+        if (state.entry.prism) Tray(state)
         (state.cards + state.thrown).forEachIndexed { i, app ->
             key(app.id) {
                 val thrown = i >= state.cards.size
@@ -203,8 +255,19 @@ fun Switcher(state: SwitcherState) {
 }
 
 @Composable
+private fun Tray(state: SwitcherState) {
+    val density = LocalDensity.current.density
+    Box(
+        Modifier.zIndex(-100f).at(TrayDeck.tray).graphicsLayer {
+            translationY = (1f - state.entry.presence.value) * 680f * density
+        }.glass(50.dp, origin = { TrayDeck.tray.topLeft * density }, tint = PanelTint, refraction = 26.dp)
+    ) { TvText("Recent Apps", TvType.Caption1, Modifier.offset(44.dp, 30.dp), color = { TvColors.SecondaryLabel }) }
+}
+
+@Composable
 private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo, slot: Int, thrown: Boolean, depth: Float, position: () -> Float) {
     val launcher = state.launcher
+    val deck = state.deck()
     val place = remember { Moving(slot.toFloat()) }
     val throwing = remember { Moving(0f) }
     val focused = !thrown && slot == state.index && !state.closeAllFocused
@@ -247,19 +310,19 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
     }
 
     Box(
-        Modifier.zIndex(if (thrown) layer else depth).at(SwitcherDeck.front).graphicsLayer {
+        Modifier.zIndex(if (thrown) layer else depth).at(deck.front).graphicsLayer {
             val d = distance()
             val away = throwing.value
             val near01 = 1f - ramp(abs(d), 0f, 1f)
-            val s = SwitcherDeck.scale(d) * (if (focused) mix(1f, SwitcherDeck.PRESSED, state.press.value) else 1f) * mix(1f, mix(0.965f, 1f, attention.value), near01) * (1f - 0.1f * away)
+            val s = deck.scale(d) * (if (focused) mix(1f, SwitcherDeck.PRESSED, state.press.value) else 1f) * mix(1f, mix(0.965f, 1f, attention.value), near01) * (1f - 0.1f * away)
             scaleX = s
             scaleY = s
-            translationX = (SwitcherDeck.offsetX(d) + (1f - arrival()) * 1700f) * density
-            translationY = -away * 980f * density
+            translationX = (deck.offsetX(d) + if (deck.rises) 0f else (1f - arrival()) * 1700f) * density
+            translationY = (-away * 980f + if (deck.rises) (1f - arrival()) * 700f else 0f) * density
             compositingStrategy = CompositingStrategy.ModulateAlpha
             // The zoom takes over the front card's picture as soon as its app opens.
-            alpha = if (abs(d) > 2.6f || launcher.launchSource?.key == app.id) 0f
-            else ramp(state.entry.presence.value, 0f, 0.4f) * (1f - ramp(away, 0.45f, 1f)) * (1f - ramp(abs(d), 2f, 2.6f))
+            alpha = if (abs(d) > deck.reach || launcher.launchSource?.key == app.id) 0f
+            else ramp(state.entry.presence.value, 0f, 0.4f) * (1f - ramp(away, 0.45f, 1f)) * (1f - ramp(abs(d), deck.reach - 0.6f, deck.reach))
         }
     ) {
         Spacer(
@@ -267,14 +330,14 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = 0.55f
                 translationY = 22f * density
-            }.drawBehind { drawTileShadow(SwitcherDeck.RADIUS * density) }
+            }.drawBehind { drawTileShadow(deck.radius * density) }
         )
         Spacer(
             Modifier.matchParentSize().semantics {
                 contentDescription = app.label
                 selected = focused
             }.drawBehind {
-                val radius = CornerRadius(SwitcherDeck.RADIUS * density)
+                val radius = CornerRadius(deck.radius * density)
                 if (developed.value < 1f) {
                     drawRoundRect(blank, cornerRadius = radius)
                 }
@@ -286,23 +349,23 @@ private fun SwitcherCard(state: SwitcherState, baker: PosterBaker, app: AppInfo,
         Spacer(
             Modifier.matchParentSize().graphicsLayer {
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = 0.42f * ramp(abs(distance()), 0f, 1f) + 0.12f * (1f - attention.value.coerceIn(0f, 1f))
-            }.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(SwitcherDeck.RADIUS * density)) }
+                alpha = deck.shade(distance()) + 0.12f * (1f - attention.value.coerceIn(0f, 1f))
+            }.drawBehind { drawRoundRect(Color.Black, cornerRadius = CornerRadius(deck.radius * density)) }
         )
     }
 
     // The app's icon and name ride above the card and overtake it a little, which sets them apart in depth.
     Row(
-        Modifier.zIndex(2f).offset(y = (SwitcherDeck.front.top - 96).dp).fillMaxWidth().graphicsLayer {
+        Modifier.zIndex(2f).offset(y = (deck.front.top - 96).dp).fillMaxWidth().graphicsLayer {
             val d = distance()
-            translationX = (SwitcherDeck.offsetX(d) * 1.25f + (1f - arrival()) * 2100f) * density
-            translationY = -throwing.value * 980f * density
+            translationX = (deck.offsetX(d) * 1.25f + if (deck.rises) 0f else (1f - arrival()) * 2100f) * density
+            translationY = (-throwing.value * 980f + if (deck.rises) (1f - arrival()) * 620f else 0f) * density
             compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = (1f - ramp(abs(d), 0.05f, 0.55f)) * (1f - ramp(throwing.value, 0f, 0.5f)) * ramp(state.entry.presence.value, 0.2f, 0.9f)
         },
         horizontalArrangement = Arrangement.spacedBy(22.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.size(100.dp, 60.dp).drawBehind { drawTile(app.art.tile) })
+        Spacer(Modifier.size((60f * launcher.shape.aspect).dp, 60.dp).drawBehind { drawTile(launcher.face(app)) })
         TvText(app.label, TvType.Headline)
     }
 }
@@ -316,7 +379,7 @@ private fun CloseAllButton(state: SwitcherState) {
     LaunchedEffect(state.cards.isEmpty()) { shown.animateTo(if (state.cards.isEmpty()) 0f else 1f, Motion.focusOut()) }
     val pressed = state.closeAllFocused && state.pressed
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
-    Box(Modifier.fillMaxWidth().offset(y = 936.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxWidth().offset(y = state.deck().buttonTop.dp), contentAlignment = Alignment.TopCenter) {
         Box(
             Modifier
                 .graphicsLayer {

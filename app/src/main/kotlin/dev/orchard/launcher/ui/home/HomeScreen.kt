@@ -25,7 +25,6 @@ import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.ui.shelf.ShelfBackground
-import dev.orchard.launcher.ui.shelf.ShelfState
 import dev.orchard.launcher.ui.shelf.StatusBar
 import dev.orchard.launcher.ui.shelf.TopShelf
 
@@ -33,7 +32,7 @@ import dev.orchard.launcher.ui.shelf.TopShelf
 fun HomeScreen(launcher: LauncherState) {
     ShelfBackground(launcher)
     TopShelf(launcher)
-    HomePage(launcher.home, launcher.shelf)
+    HomePage(launcher.home, launcher.shelf.glassAtTop, launcher.shelf.glassInGrid)
     LaunchedEffect(launcher.resumed) { if (!launcher.resumed) launcher.home.finishEditing() }
     StatusBar(launcher)
     EditHints(launcher.home)
@@ -41,7 +40,7 @@ fun HomeScreen(launcher: LauncherState) {
 
 /** The Dock and the grid: one tall page. Scrolling moves this one layer; nothing in it is measured or composed for it. */
 @Composable
-private fun HomePage(home: HomeState, shelf: ShelfState) {
+internal fun HomePage(home: HomeState, glassAtTop: GlassSource?, glassInGrid: GlassSource?) {
     val density = LocalDensity.current.density
     SideEffect { home.density = density }
     LaunchedEffect(home) { home.arrive() }
@@ -53,7 +52,7 @@ private fun HomePage(home: HomeState, shelf: ShelfState) {
             alpha = (1f - 1.2f * home.immersion.value).coerceIn(0f, 1f)
         }
     ) {
-        DockPane(home, shelf)
+        if (glassAtTop != null && glassInGrid != null) DockPane(home, glassAtTop, glassInGrid)
         home.composed.forEach { tile -> key(tile) { HomeTile(home, tile) } }
     }
 }
@@ -64,7 +63,7 @@ private fun HomePage(home: HomeState, shelf: ShelfState) {
  * would have to be made anew for every frame.
  */
 @Composable
-private fun DockPane(home: HomeState, shelf: ShelfState) {
+private fun DockPane(home: HomeState, glassAtTop: GlassSource, glassInGrid: GlassSource) {
     val geometry = home.geometry
     val shown = remember { Moving(if (home.hasDock) 1f else 0f) }
     LaunchedEffect(home.hasDock) { shown.animateTo(if (home.hasDock) 1f else 0f, Motion.fade()) }
@@ -81,10 +80,10 @@ private fun DockPane(home: HomeState, shelf: ShelfState) {
                 alpha = home.arrival.value * shown.value
             }
     ) {
-        DockGlass(home, shelf.glassAtTop, geometry.dockTop) { if (home.veil < 1f) 1f else 0f }
+        DockGlass(home, glassAtTop, geometry.dockTop) { if (home.veil < 1f) 1f else 0f }
         // Not even prepared before it is needed: at rest it would only cost time and memory.
         Box(Modifier.matchParentSize().drawWithContent { if (scrolled) drawContent() }) {
-            DockGlass(home, shelf.glassInGrid, geometry.dockTop - geometry.firstScroll(home.hasDock)) { home.veil }
+            DockGlass(home, glassInGrid, geometry.dockTop - geometry.firstScroll(home.hasDock)) { home.veil }
         }
     }
 }

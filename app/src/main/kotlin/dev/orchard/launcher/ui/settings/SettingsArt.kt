@@ -69,10 +69,12 @@ import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.drawTile
 import dev.orchard.launcher.design.glass
+import dev.orchard.launcher.design.inPrism
 import dev.orchard.launcher.design.resolve
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.GridNode
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.SceneArt
 import kotlinx.coroutines.delay
 
@@ -85,6 +87,9 @@ fun ArtView(art: Art, launcher: LauncherState, modifier: Modifier = Modifier) {
             is Art.App -> launcher.app(art.id)?.let { AppView(it) }
             is Art.Picture -> PictureView(launcher, art.wallpaper, art.blur)
             is Art.Home -> PictureView(launcher, launcher.settings.wallpaper) { HomeMiniature(launcher, art.columns) }
+            is Art.Screen -> PictureView(launcher, launcher.settings.wallpaper) {
+                if (art.look == Look.Prism) PrismMiniature(launcher) else HomeMiniature(launcher, launcher.settings.columns)
+            }
             is Art.Glass -> GlassSample(launcher, art.quality)
             is Art.Remote -> RemoteView(art.button, art.gesture)
             is Art.Command -> CommandView(art.line)
@@ -244,11 +249,39 @@ private fun HomeMiniature(launcher: LauncherState, columns: Int) {
     )
 }
 
+/** Prism in outline: the top bar, the strip of apps, what the first one has on, and the feed. */
+@Composable
+private fun PrismMiniature(launcher: LauncherState) {
+    val apps = launcher.layout.dock.take(7).mapNotNull { launcher.app(it)?.art?.plate }
+    Spacer(Modifier.fillMaxSize().clip(RoundedCornerShape(PictureCorner)).still().drawBehind {
+        val u = size.width / Tv.CanvasWidth
+        fun box(x: Float, y: Float, w: Float, h: Float, r: Float, alpha: Float) =
+            drawRoundRect(Color.White, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(r * u), alpha = alpha)
+        drawRect(Color.Black, alpha = 0.28f)
+        box(72f, 40f, 130f, 60f, 30f, 0.4f)
+        box(230f, 52f, 110f, 36f, 18f, 0.5f)
+        box(1560f, 52f, 288f, 36f, 18f, 0.5f)
+        var x = 72f
+        apps.forEachIndexed { i, plate ->
+            val w = if (i == 0) 300f else 190f
+            drawImage(
+                plate, dstOffset = IntOffset((x * u).toInt(), (150f * u).toInt()), dstSize = IntSize((w * u).toInt(), (w * 9f / 16f * u).toInt()),
+                filterQuality = FilterQuality.Medium,
+            )
+            x += w + 24f
+        }
+        box(72f, 500f, 620f, 80f, 20f, 0.9f)
+        box(72f, 616f, 440f, 32f, 16f, 0.5f)
+        box(72f, 676f, 520f, 32f, 16f, 0.35f)
+        for (i in 0..4) box(72f + i * 432f, 800f, 400f, 225f, 18f, 0.38f)
+    })
+}
+
 /** Real glass, at the chosen quality, over the wallpaper. */
 @Composable
 private fun GlassSample(launcher: LauncherState, quality: GlassQuality) {
     val inUse = LocalGlassTier.current
-    val tier = if (quality == launcher.settings.glass) inUse else quality.resolve(lowRam = false)
+    val tier = if (quality == launcher.settings.glass) inUse else if (launcher.settings.prism) quality.inPrism() else quality.resolve(lowRam = false)
     PictureView(launcher, launcher.settings.wallpaper) { scene ->
         val source = remember(scene) {
             object : GlassSource {

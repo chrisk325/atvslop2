@@ -71,7 +71,7 @@ private const val DRIFT = 0.045f
  *
  * Main thread only: [shade] or [dim] first, then [draw].
  */
-private object Backcloth {
+internal object Backcloth {
     private const val COLUMNS = 16
     private const val ROWS = 27
     private const val POINTS = (COLUMNS + 1) * (ROWS + 1)
@@ -120,6 +120,21 @@ private object Backcloth {
         for (i in light.indices) {
             light[i] = (1f - none * (1f - plain[i])) * (1f - row * (1f - titles[i])) * (1f - hero * (1f - this.hero[i]))
         }
+    }
+
+    /** Prism: under its top bar and Dock. */
+    private val prismHome = light { x, y ->
+        shadow(y, 0f, 0.36f, from = 0.62f, to = 0f) * shadow(x, 0f, 0.62f, from = 0.62f, to = 0f) * shadow(y, 0.56f, 0.94f, from = 0f, to = 0.72f)
+    }
+
+    /** Prism: under what is said about a title at the left, and the feed below it. */
+    private val prismTitle = light { x, y ->
+        shadow(y, 0f, 0.16f, from = 0.50f, to = 0f) * shadow(x, 0f, 0.66f, from = 0.74f, to = 0f) * shadow(y, 0.46f, 0.80f, from = 0f, to = 0.80f)
+    }
+
+    /** For Prism: [titled] 0..1 with a title in focus. */
+    fun shadePrism(titled: Float) {
+        for (i in light.indices) light[i] = prismHome[i] + (prismTitle[i] - prismHome[i]) * titled
     }
 
     /** For blurred artwork behind the grid. */

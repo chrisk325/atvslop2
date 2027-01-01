@@ -193,6 +193,19 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
     override fun sleep(): Boolean = HomeKeyService.running?.sleep() ?: false
     override fun openPowerMenu(): Boolean = HomeKeyService.running?.powerMenu() ?: false
 
+    override fun volume(): Float? {
+        if (audio.isVolumeFixed) return null
+        val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        return if (most <= 0) null else audio.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat()
+    }
+
+    override fun changeVolume(step: Int): Float? {
+        if (audio.isVolumeFixed) return null
+        // The panel shows the level itself; Android's own slider would lie on top of it.
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (step > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0) }
+        return volume()
+    }
+
     private fun memoryInfo() = ActivityManager.MemoryInfo().also(activities::getMemoryInfo)
 
     override fun memory(): Pair<Int, Int> = memoryInfo().run { ((totalMem - availMem) / MB).toInt() to (totalMem / MB).toInt() }

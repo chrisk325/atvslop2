@@ -22,7 +22,7 @@ import dev.orchard.launcher.design.FocusTile
 import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.MovingOffset
 import dev.orchard.launcher.design.TileMotion
-import dev.orchard.launcher.design.Tv
+import dev.orchard.launcher.design.IconShape
 import dev.orchard.launcher.design.drawTile
 import kotlin.math.PI
 import kotlin.math.sin
@@ -86,9 +86,10 @@ internal class HomeTile(val key: String, start: Offset, presence: Float, size: F
 internal fun HomeTile(home: HomeState, tile: HomeTile) {
     val icons = home.icons
     FocusTile(
-        focused = { tile.focused },
+        focused = { tile.focused && !home.away },
         width = icons.iconWidth.dp,
         height = icons.iconHeight.dp,
+        corner = (icons.iconHeight * icons.shape.corner).dp,
         modifier = Modifier
             .stacked { tile.depth }
             .graphicsLayer {
@@ -103,13 +104,13 @@ internal fun HomeTile(home: HomeState, tile: HomeTile) {
                 scaleY = s
                 wobble(home, tile)
             }
-            .then(if (tile.wrapped) Modifier.wrap(tile) else Modifier),
+            .then(if (tile.wrapped) Modifier.wrap(tile, icons.shape) else Modifier),
         label = tile.label.takeIf { !tile.hovering },
         pressed = { tile.pressed },
         lifted = { tile.lifted },
         motion = tile.motion,
     ) {
-        if (tile.isFolder) drawFolder(tile) else tile.image?.let { drawTile(it) }
+        if (tile.isFolder) drawFolder(tile, icons.shape) else tile.image?.let { drawTile(it) }
     }
 }
 
@@ -140,7 +141,7 @@ private fun GraphicsLayerScope.wobble(home: HomeState, tile: HomeTile) {
 }
 
 /** What dropping the hovering app here would do: a folder forms around an app, a folder makes itself bigger. */
-private fun Modifier.wrap(tile: HomeTile): Modifier = this
+private fun Modifier.wrap(tile: HomeTile, shape: IconShape): Modifier = this
     .drawBehind {
         // Once the tile is on its way into a folder, that folder stands where the outline was.
         if (tile.isFolder || tile.leaving) return@drawBehind
@@ -149,7 +150,7 @@ private fun Modifier.wrap(tile: HomeTile): Modifier = this
         val pane = Size(size.width * grow, size.height * grow)
         val at = Offset((size.width - pane.width) / 2f, (size.height - pane.height) / 2f)
         drawRoundRect(
-            Color.White, at, pane, CornerRadius(pane.height * Tv.IconCorner * FillCorner),
+            Color.White, at, pane, CornerRadius(pane.height * shape.corner * FillCorner),
             alpha = FOLDER_FILL * w,
         )
     }
@@ -161,14 +162,15 @@ private fun Modifier.wrap(tile: HomeTile): Modifier = this
         scaleX = s
         scaleY = s
         if (!tile.isFolder) {
-            translationX = (-0.21f * formed + (FirstInFolder.x + 0.21f) * tucked) * size.width
-            translationY = (-0.17f * formed + (FirstInFolder.y + 0.17f) * tucked) * size.height
+            val first = FolderArt.of(shape).offset(0)
+            translationX = (-0.21f * formed + (first.x + 0.21f) * tucked) * size.width
+            translationY = (-0.17f * formed + (first.y + 0.17f) * tucked) * size.height
         }
     }
 
 /** Folder glass turns solid under focus, which also keeps the shadow below from showing through it. */
-private fun DrawScope.drawFolder(tile: HomeTile) {
-    val corner = CornerRadius(size.height * Tv.IconCorner * FillCorner)
+private fun DrawScope.drawFolder(tile: HomeTile, shape: IconShape) {
+    val corner = CornerRadius(size.height * shape.corner * FillCorner)
     val focus = tile.motion.focus.value.coerceIn(0f, 1f)
     if (focus > 0f) drawRoundRect(FolderFocused, cornerRadius = corner, alpha = 0.7f * focus)
     val shown = if (tile.image == null) 0f else tile.swap.value
@@ -189,4 +191,3 @@ private const val FOLDER_FILL = 0.25f
 /** A plain round corner that lies just inside the baked continuous one. */
 private const val FillCorner = 1.03f
 private val FolderFocused = Color(0xFFB9B9C0)
-private val FirstInFolder = FolderArt.offset(0)

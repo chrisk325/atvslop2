@@ -48,7 +48,7 @@ class JsonLayoutStore(
             arranged = withContext(io) { file.read() }
             combine(
                 apps.apps.filterNotNull().distinctUntilChanged { old, new -> old.map { it.id } == new.map { it.id } },
-                settings.settings.map { it.columns }.distinctUntilChanged(),
+                settings.settings.map { it.perRow }.distinctUntilChanged(),
                 ::Pair,
             ).collect { (list, columns) ->
                 installed = list

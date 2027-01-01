@@ -48,16 +48,25 @@ object Tv {
     const val FocusScale = 1.15f
 }
 
+/** What icons look like: Apple TV's tiles, or cards in the shape of the screen. [corner] is a fraction of the height. */
+enum class IconShape(val aspect: Float, val corner: Float) { Wide(Tv.IconAspect, Tv.IconCorner), Plate(16f / 9f, 0.16f) }
+
 /** Icon metrics for a given number of columns; HIG: 5 columns -> 320pt, 6 columns -> 260pt. */
-class IconGrid(val columns: Int) {
-    val iconWidth: Float = if (columns >= 6) 260f else 320f
-    val iconHeight: Float = iconWidth / Tv.IconAspect
-    val columnGap: Float = 40f
+class IconGrid(val columns: Int, val shape: IconShape = IconShape.Wide) {
+    val iconWidth: Float = (WIDTH - GAP * (columns - 1)) / columns
+    val iconHeight: Float = iconWidth / shape.aspect
+    val columnGap: Float = GAP
     val rowGap: Float = 100f
     val columnPitch: Float = iconWidth + columnGap
     val rowPitch: Float = iconHeight + rowGap
     val startX: Float = (Tv.CanvasWidth - (iconWidth * columns + columnGap * (columns - 1))) / 2f
     fun x(column: Int): Float = startX + column * columnPitch
+
+    private companion object {
+        /** Whatever the number of columns, they fill the width between the safe margins. */
+        const val WIDTH = 1760f
+        const val GAP = 40f
+    }
 }
 
 object TvColors {

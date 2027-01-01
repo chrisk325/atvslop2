@@ -204,18 +204,20 @@ class InstalledApps(
     /** Never throws: whatever is wrong with an app's artwork, it still gets a tile. */
     private fun bake(slot: Slot): TileArt {
         val activity = slot.activity ?: return bake(slot) { IconPainter.paintSettings(it) } ?: blank
-        return banner(activity)?.let { banner -> bake(slot) { IconPainter.paint(it, banner) } }
-            ?: icon(activity)?.let { icon -> bake(slot) { IconPainter.paint(it, icon) } }
+        val icon = icon(activity)
+        return banner(activity)?.let { banner -> bake(slot, icon) { IconPainter.paint(it, banner) } ?: bake(slot) { IconPainter.paint(it, banner) } }
+            ?: icon?.let { bake(slot, icon) { IconPainter.paint(it, icon) } ?: bake(slot) { IconPainter.paint(it, icon) } }
             ?: bake(slot) { IconPainter.paintLetter(it, slot.label, slot.packageName.hashCode(), font) }
             ?: blank
     }
 
-    private fun bake(slot: Slot, paint: (Canvas) -> Unit): TileArt? = try {
-        TileBaker.bake(save = { tile, accent, deep ->
-            cache.save(slot.id, slot.stamp, tile) { file ->
+    /** [icon] is the app's square one, if it is to be different from the middle of its tile. */
+    private fun bake(slot: Slot, icon: Drawable? = null, paint: (Canvas) -> Unit): TileArt? = try {
+        TileBaker.bake(save = { tile, plate, square, accent, deep ->
+            cache.save(slot.id, slot.stamp, tile, plate, square) { file ->
                 TileCache.Entry(slot.stamp, slot.label, slot.packageName, slot.isTv, slot.removable, slot.installedAt, file, accent, deep)
             }
-        }, face = paint)
+        }, icon = icon?.let { { canvas -> IconPainter.paintIcon(canvas, TileBaker.SIDE, it) } }, face = paint)
     } catch (e: Throwable) {
         // Includes OutOfMemoryError: some apps ship banners the size of a cinema poster.
         Log.w("Orchard", "Unusable artwork in ${slot.packageName}", e)

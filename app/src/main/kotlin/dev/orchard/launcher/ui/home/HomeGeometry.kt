@@ -11,10 +11,10 @@ import dev.orchard.launcher.ui.shelf.ShelfMetrics
  * pane, then the grid, whose first row just peeks in at the bottom of the screen.
  */
 @Immutable
-internal class HomeGeometry(val icons: IconGrid) {
+internal class HomeGeometry(val icons: IconGrid, private val sheet: Boolean = false) {
     /** The focused icon's name sits inside the pane, so there is more room below the icons than above. */
     val dockHeight: Float = DOCK_PAD_TOP + icons.iconHeight + LABEL_DROP + DOCK_PAD_BOTTOM
-    val dockTop: Float = ShelfMetrics.DockTop
+    val dockTop: Float = if (sheet) SHEET_TOP else ShelfMetrics.DockTop
     val dockBottom: Float = dockTop + dockHeight
 
     /**
@@ -22,8 +22,8 @@ internal class HomeGeometry(val icons: IconGrid) {
      * Without a Dock the grid starts in its place.
      */
     fun iconTop(row: Int, hasDock: Boolean, dockFocused: Boolean = true): Float = when {
-        row > 0 -> (if (hasDock) GRID_TOP else dockTop + DOCK_PAD_TOP) + (row - 1) * icons.rowPitch
-        dockFocused -> dockTop + DOCK_PAD_TOP
+        row > 0 -> (if (hasDock) if (sheet) dockBottom + SHEET_GAP else GRID_TOP else dockTop + DOCK_PAD_TOP) + (row - 1) * icons.rowPitch
+        dockFocused || sheet -> dockTop + DOCK_PAD_TOP
         else -> dockTop + (dockHeight - icons.iconHeight) / 2f
     }
 
@@ -38,6 +38,13 @@ internal class HomeGeometry(val icons: IconGrid) {
      */
     fun scrollFor(row: Int, gridRows: Int, hasDock: Boolean, editing: Boolean): Float {
         val top = if (hasDock) 0 else 1
+        // The sheet has all of it in view at the top, and moves only once focus would leave the middle.
+        if (sheet) {
+            val end = iconTop(gridRows.coerceAtLeast(1), hasDock) + icons.iconHeight + LABEL_DROP + (if (editing) HINT_CLEARANCE else Tv.SafeY.value) - Tv.CanvasHeight
+            val to = centred(row, hasDock).coerceIn(0f, maxOf(end, 0f))
+            // A few points would only cut the top bar in half.
+            return if (row <= top || to < BAR_ROOM) 0f else to
+        }
         if (row <= top && !editing) return 0f
         val end = iconTop(gridRows.coerceAtLeast(1), hasDock) + icons.iconHeight + LABEL_DROP +
             (if (editing) HINT_CLEARANCE else Tv.SafeY.value) - Tv.CanvasHeight
@@ -54,6 +61,12 @@ internal class HomeGeometry(val icons: IconGrid) {
 
         /** The first grid row, just peeking in below the Dock at rest whatever the size of the icons. */
         private const val GRID_TOP = 1036f
+
+        /** The sheet: its heading is above this, and another one between the Dock and the grid. */
+        const val SHEET_TOP = 158f
+        const val SHEET_GAP = 76f
+
+        private const val BAR_ROOM = 110f
 
         /** From an icon's bottom edge to the bottom of its name, as FocusTile places it. */
         const val LABEL_DROP = 58f

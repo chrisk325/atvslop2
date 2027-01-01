@@ -4,23 +4,31 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
+import dev.orchard.launcher.model.Accent
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BarItem
+import dev.orchard.launcher.model.BarSide
+import dev.orchard.launcher.model.BarStyle
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.model.Place
 import dev.orchard.launcher.model.SmartTubeState
+import dev.orchard.launcher.model.TopBar
 import dev.orchard.launcher.model.Wallpaper
 import dev.orchard.launcher.model.Weather
 import dev.orchard.launcher.model.hide
 import dev.orchard.launcher.model.isInDock
+import dev.orchard.launcher.model.place
 import dev.orchard.launcher.model.placeInDock
 import dev.orchard.launcher.model.placeInGrid
 import dev.orchard.launcher.model.unhide
 
 enum class PageId {
     Root,
+    Interface, TopBar, AccentColor,
     HomeScreen, TopRow, IconSize, HiddenApps, ResetLayout,
     ContinueWatching,
     Appearance, Wallpaper, BackgroundBlur, Weather,
@@ -72,6 +80,9 @@ sealed interface Art {
     /** Home in miniature, at this many columns. */
     data class Home(val columns: Int) : Art
     data class Glass(val quality: GlassQuality) : Art
+
+    /** One of the two home screens in miniature. */
+    data class Screen(val look: Look) : Art
     data class Remote(val button: RemoteButton, val gesture: Gesture) : Art
     data class Command(val line: String) : Art
     data class Memory(val usedMb: Int, val totalMb: Int) : Art
@@ -98,6 +109,12 @@ sealed interface SettingsAction {
     data class Open(val page: PageId) : SettingsAction
     data class Toggle(val flag: Flag) : SettingsAction
     data class Columns(val count: Int) : SettingsAction
+    data class Wear(val look: Look) : SettingsAction
+    data class Light(val accent: Accent) : SettingsAction
+    /** Null = off the bar. */
+    data class OnBar(val item: BarItem, val side: BarSide?) : SettingsAction
+    data class BarBackground(val style: BarStyle) : SettingsAction
+    data object ResetBar : SettingsAction
     data class Glass(val quality: GlassQuality) : SettingsAction
     data class Background(val wallpaper: String) : SettingsAction
     data class Blur(val amount: Int) : SettingsAction
@@ -137,6 +154,8 @@ enum class Flag(val get: (LauncherSettings) -> Boolean, val set: LauncherSetting
     ReduceMotion({ it.reduceMotion }, { copy(reduceMotion = it) }),
     NavigationSounds({ it.navigationSounds }, { copy(navigationSounds = it) }),
     HomeButton({ it.homeButtonOverride }, { copy(homeButtonOverride = it) }),
+    AppArtwork({ it.appArtwork }, { copy(appArtwork = it) }),
+    DockRecents({ it.dockRecents }, { copy(dockRecents = it) }),
     DoubleBack({ it.doubleBackSwitcher }, { copy(doubleBackSwitcher = it) }),
 }
 
@@ -144,6 +163,11 @@ enum class Flag(val get: (LauncherSettings) -> Boolean, val set: LauncherSetting
 fun LauncherSettings.after(action: SettingsAction): LauncherSettings = when (action) {
     is SettingsAction.Toggle -> action.flag.set(this, !action.flag.get(this))
     is SettingsAction.Columns -> copy(columns = action.count)
+    is SettingsAction.Wear -> copy(look = action.look)
+    is SettingsAction.Light -> copy(accent = action.accent)
+    is SettingsAction.OnBar -> copy(topBar = topBar.place(action.item, action.side))
+    is SettingsAction.BarBackground -> copy(barStyle = action.style)
+    SettingsAction.ResetBar -> copy(topBar = TopBar.Default, barStyle = BarStyle.Clear)
     is SettingsAction.Glass -> copy(glass = action.quality)
     is SettingsAction.Background -> copy(wallpaper = action.wallpaper)
     is SettingsAction.Blur -> copy(blur = action.amount)

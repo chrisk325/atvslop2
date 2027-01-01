@@ -63,7 +63,9 @@ import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.AppTile
+import dev.orchard.launcher.design.GlassTint
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.ui.prism.PanelTint
 import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.MovingOffset
 import dev.orchard.launcher.design.MovingRect
@@ -119,7 +121,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
 
     /** Each icon's focus and press, by app id. */
     internal val motions = HashMap<String, TileMotion>()
-    internal val geometry: FolderGeometry get() = FolderGeometry(apps.size, launcher.iconGrid.iconWidth)
+    internal val geometry: FolderGeometry get() = FolderGeometry(apps.size, launcher.iconGrid.iconWidth, launcher.shape.aspect)
 
     /** The first row on show. */
     internal var topRow by mutableIntStateOf(0)
@@ -234,7 +236,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
         launcher.close(entry)
         launcher.scope.launch {
             snapshotFlow { launcher.layout }.first { it == launcher.services.layout.layout.value }
-            launcher.home.beginEditing(id)
+            launcher.surface.beginEditing(id)
         }
     }
 
@@ -278,7 +280,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
 }
 
 /** Where everything goes for a folder of [count] apps, in points. */
-internal class FolderGeometry(count: Int, iconWidth: Float) {
+internal class FolderGeometry(count: Int, iconWidth: Float, aspect: Float = Tv.IconAspect) {
     val columns = count.coerceIn(1, MAX_COLUMNS)
     val rows = (count + columns - 1) / columns
 
@@ -288,7 +290,7 @@ internal class FolderGeometry(count: Int, iconWidth: Float) {
      */
     val unfolds = columns <= FolderMinis.COLUMNS
     private val tileWidth = min(iconWidth, 280f)
-    private val tileHeight = tileWidth / Tv.IconAspect
+    private val tileHeight = tileWidth / aspect
     private val columnPitch = tileWidth + COLUMN_GAP
     val rowPitch = tileHeight + ROW_GAP
     val scrolls = rows > VISIBLE_ROWS
@@ -336,7 +338,7 @@ fun FolderOverlay(state: FolderState) {
     state.density = density
     val tile = remember { (state.overlay.anchor * (1f / density)).focused() }
     // The click that opened the folder is still in its tile.
-    val press = remember { Moving(launcher.home.pressOf("folder:${state.overlay.folderId}")) }
+    val press = remember { Moving(launcher.surface.pressOf("folder:${state.overlay.folderId}")) }
     LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
 
     /** The folder's tile on Home, where everything folds into. */
@@ -383,7 +385,7 @@ fun FolderOverlay(state: FolderState) {
                     compositingStrategy = CompositingStrategy.ModulateAlpha
                     alpha = ramp(state.entry.presence.value, 0f, 0.15f)
                 }
-                .glass(FolderGeometry.RADIUS.dp, origin = { panel.value.topLeft * density }, refraction = 28.dp)
+                .glass(FolderGeometry.RADIUS.dp, origin = { panel.value.topLeft * density }, tint = if (state.entry.prism) PanelTint else GlassTint.Regular, refraction = 28.dp)
         )
         FoldedTile(state, geometry, tile, anchor, open) { panel.value }
         FolderName(state, geometry, anchor, open)
@@ -408,7 +410,7 @@ fun FolderOverlay(state: FolderState) {
 private fun FoldedTile(state: FolderState, geometry: FolderGeometry, tile: Rect, anchor: () -> Rect, open: () -> Float, panel: () -> Rect) {
     // In a narrow folder the real icons already lie where the small ones were.
     val apps = state.apps
-    val minis = remember(apps) { if (geometry.unfolds) emptyList() else apps.take(FolderMinis.COUNT).map { it.art.tile } }
+    val minis = remember(apps) { if (geometry.unfolds) emptyList() else apps.take(FolderMinis.COUNT).map(state.launcher::face) }
     Spacer(
         Modifier.at(tile).graphicsLayer {
             val now = lerp(anchor(), panel(), open())
@@ -419,7 +421,7 @@ private fun FoldedTile(state: FolderState, geometry: FolderGeometry, tile: Rect,
             scaleY = now.height / tile.height
             compositingStrategy = CompositingStrategy.ModulateAlpha
             alpha = 1f - ramp(state.entry.presence.value, 0f, 0.3f)
-        }.drawBehind { drawFolderTile(minis) }
+        }.drawBehind { drawFolderTile(minis, state.launcher.shape.corner) }
     )
 }
 
@@ -453,7 +455,7 @@ private fun FolderTile(
         }
     ) {
         AppTile(
-            art = app.art.tile, label = app.label, focused = focused, width = rest.width.dp, height = rest.height.dp,
+            art = state.launcher.face(app), label = app.label, focused = focused, width = rest.width.dp, height = rest.height.dp, corner = (rest.height * state.launcher.shape.corner).dp,
             pressed = focused && state.pressed, lifted = lifted, jiggle = wobble, jiggleSeed = index, motion = motion,
         )
     }

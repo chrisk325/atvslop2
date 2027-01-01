@@ -60,6 +60,9 @@ internal class MenuItem(
 @Immutable
 internal class MenuPage(val groups: List<List<MenuItem>>, val title: String? = null, val note: String? = null) {
     val items: List<MenuItem> = groups.flatten()
+
+    /** How many tiles stand next to each other where items are tiles. A long list gets wider, or it would not fit the screen. */
+    val across: Int = if (items.size > 15) 5 else items.size.coerceIn(2, 3)
     val rowTops = FloatArray(items.size)
     val separators = ArrayList<Float>()
     val height: Float
@@ -97,6 +100,9 @@ internal class MenuPage(val groups: List<List<MenuItem>>, val title: String? = n
 internal class MenuStack(root: MenuPage, private val onActivate: () -> Unit = {}) {
     val pages = mutableStateListOf(root)
 
+    /** Items are laid out as tiles, [MenuPage.across] in a row. */
+    var tiled = false
+
     /** The page just left, still sliding out. */
     var leaving by mutableStateOf<MenuPage?>(null)
     var index by mutableIntStateOf(root.items.indexOfFirst { it.checked }.coerceAtLeast(0))
@@ -112,6 +118,7 @@ internal class MenuStack(root: MenuPage, private val onActivate: () -> Unit = {}
     fun indexIn(page: MenuPage): Int = if (page === leaving) leavingIndex else cameFrom.getOrElse(pages.indexOf(page)) { 0 }
 
     fun onKey(key: TvKey, phase: KeyPhase): Boolean = when {
+        isMove(key, phase) && tiled -> moveInGrid(key)
         isMove(key, phase) -> when (key) {
             TvKey.Up -> move(-1)
             TvKey.Down -> move(1)
@@ -129,6 +136,18 @@ internal class MenuStack(root: MenuPage, private val onActivate: () -> Unit = {}
         }
         key == TvKey.Back && phase == KeyPhase.Click -> pop()
         else -> false
+    }
+
+    private fun moveInGrid(key: TvKey): Boolean {
+        val wide = page.across
+        val last = page.items.lastIndex
+        index = when (key) {
+            TvKey.Left -> if (index % wide > 0) index - 1 else return false
+            TvKey.Right -> if (index % wide < wide - 1 && index < last) index + 1 else return false
+            TvKey.Up -> if (index >= wide) index - wide else return false
+            else -> if (index / wide < last / wide) minOf(index + wide, last) else return false
+        }
+        return true
     }
 
     private fun move(by: Int): Boolean {

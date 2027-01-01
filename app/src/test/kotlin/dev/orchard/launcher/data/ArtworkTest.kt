@@ -151,7 +151,7 @@ class ArtworkTest {
 
     @Test fun `wallpapers and app backdrops are always there`() = runBlocking<Unit> {
         assertEquals("the first ones never move: they stand in on first run and in the screensaver", listOf("dusk", "ocean", "aurora", "dunes", "bloom", "graphite"), loader.wallpapers.take(6).map { it.id })
-        assertEquals(31, loader.wallpapers.distinctBy { it.id }.size)
+        assertEquals(37, loader.wallpapers.distinctBy { it.id }.size)
         for (picture in loader.wallpapers) {
             val scene = loader.wallpaper(picture.id)
             assertEquals("wallpaper:${picture.id}", scene.key)

@@ -67,6 +67,14 @@ class FrozenScreen(private val fallback: GlassSource) : GlassSource {
         if (photo == null || shown < 1f) with(fallback) { drawScene() }
         if (photo != null) drawBlurred(photo, alpha = shown)
     }
+
+    override fun eachPicture(draw: (ImageBitmap, Float, Float) -> Unit): Boolean {
+        val photo = image
+        val shown = reveal.value
+        if ((photo == null || shown < 1f) && !fallback.eachPicture(draw)) return false
+        if (photo != null) draw(photo, shown, 1f)
+        return true
+    }
 }
 
 private fun Bitmap.asPlainImage(): ImageBitmap = toGpu()

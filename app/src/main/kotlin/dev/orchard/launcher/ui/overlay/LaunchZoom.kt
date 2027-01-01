@@ -42,15 +42,15 @@ fun LaunchZoom(launcher: LauncherState) {
     key(source) {
         val app = remember { launcher.app(source.key) }
         // The App Switcher launches out of a card.
-        val fromCard = app != null && source.image !== app.art.tile
+        val fromCard = app != null && source.image !== app.art.tile && source.image !== app.art.plate
         // What was clicked springs back while it grows, in step with the tile below.
         val press = remember { Moving(source.pressed) }
         LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
         val picture = remember { source.image?.let(::ZoomPicture) }
-        val tile = remember { app?.art?.tile?.let { if (fromCard) ZoomPicture(it) else picture } }
+        val tile = remember { app?.let(launcher::face)?.let { if (fromCard) ZoomPicture(it) else picture } }
         val splash = remember { ShaderBrush(LinearGradientShader(Offset.Zero, Offset(0f, Tv.CanvasHeight * 1.05f), listOf(source.accent, source.accentDeep))) }
         val gloss = remember { Gloss(Size(Tv.CanvasWidth, Tv.CanvasWidth * source.rect.height / source.rect.width)) }
-        val icon = remember { app?.art?.tile ?: launcher.iconOfTitle(source.key) }
+        val icon = remember { app?.let(launcher::face) ?: launcher.iconOfTitle(source.key) }
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val progress = launcher.launchProgress.value
@@ -58,7 +58,7 @@ fun LaunchZoom(launcher: LauncherState) {
                 if (progress < 1f) drawRect(Color.Black, alpha = (0.9f * progress).coerceAtLeast(0f))
                 // Once the app has been open the App Switcher is gone, and its icon on Home takes the app back.
                 val toIcon = fromCard && launcher.launchProgress.targetValue == 0f && launcher.overlays.none { !it.closing && it.state is SwitcherState }
-                val end = if (toIcon) launcher.home.rectOf(source.key) else if (app != null && !fromCard) source.rect.focused() else source.rect
+                val end = if (toIcon) launcher.surface.rectOf(source.key) else if (app != null && !fromCard) source.rect.focused() else source.rect
                 // With nowhere to return to it dissolves on the way.
                 val alpha = when {
                     end == null -> ramp(progress, 0.1f, 0.5f)
@@ -68,7 +68,7 @@ fun LaunchZoom(launcher: LauncherState) {
                 }
                 drawZoom(
                     from = (end ?: source.rect.scaledBy(0.7f)).scaledBy(1f - PRESS_DEPTH * press.value),
-                    corner = if (toIcon) Tv.IconCorner else source.corner / source.rect.height,
+                    corner = if (toIcon) launcher.shape.corner else source.corner / source.rect.height,
                     progress = progress, picture = if (toIcon) tile else picture, bakedCorners = toIcon || app != null && !fromCard || source.rounded,
                     splash = splash, icon = icon, gloss = gloss.takeIf { !fromCard }, isTitle = app == null, alpha = alpha,
                 )
@@ -81,7 +81,7 @@ fun LaunchZoom(launcher: LauncherState) {
 internal const val PRESS_DEPTH = 0.07f
 
 private fun LauncherState.iconOfTitle(id: String): ImageBitmap? =
-    shelves.values.firstOrNull { content -> content.rows.any { row -> row.items.any { it.id == id } } }?.let { appForPackage(it.packageName)?.art?.tile }
+    shelves.values.firstOrNull { content -> content.rows.any { row -> row.items.any { it.id == id } } }?.let { appForPackage(it.packageName)?.let(::face) }
 
 /** An image used as a paint, so it can fill any rounded rectangle at any zoom without a clip. */
 private class ZoomPicture(image: ImageBitmap) {
@@ -131,8 +131,8 @@ private fun DrawScope.drawZoom(
         if (gloss != null && light > 0f) with(gloss) { draw(radius * 1.12f, light * alpha) }
         val iconShown = if (isTitle) ramp(progress, 0.86f, 0.99f) else ramp(progress, 0.5f, 0.92f)
         if (icon != null && iconShown > 0f) {
-            val w = 400f * mix(0.88f, 1f, iconShown)
-            val h = w / Tv.IconAspect
+            val h = 240f * mix(0.88f, 1f, iconShown)
+            val w = h * icon.width / icon.height
             drawImage(
                 icon, dstOffset = IntOffset(((Tv.CanvasWidth - w) / 2).toInt(), ((height - h) / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()),
                 alpha = iconShown * alpha, filterQuality = FilterQuality.Low,

@@ -59,6 +59,7 @@ import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
+import dev.orchard.launcher.ui.prism.PrismSettings
 
 private const val LIST_X = 980f
 private const val LIST_WIDTH = 860f
@@ -75,6 +76,7 @@ fun SettingsScreen(state: SettingsState) {
     LaunchedEffect(state) { state.followWeather() }
     LaunchedEffect(state) { state.followOptimizer() }
 
+    if (state.entry.prism) return PrismSettings(state)
     OpeningWindow(state) {
         LeftPane(state)
         state.pages.forEach { page -> key(page.serial) { PageView(state, page) } }
@@ -192,7 +194,7 @@ private fun Modifier.edge(page: PageEntry, lineTop: () -> Float): Modifier = gra
 
 /** Takes the place of the picture on the left while the name of a city is typed. */
 @Composable
-private fun CityField(state: SettingsState) {
+internal fun CityField(state: SettingsState) {
     var value by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current

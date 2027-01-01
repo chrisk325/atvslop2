@@ -5,6 +5,7 @@ import dev.orchard.launcher.R
 import dev.orchard.launcher.model.Wallpaper
 import dev.orchard.launcher.model.Wallpaper.Group.Nature
 import dev.orchard.launcher.model.Wallpaper.Group.Original
+import dev.orchard.launcher.model.Wallpaper.Group.Silk
 import dev.orchard.launcher.model.Wallpaper.Group.Space
 
 /** The pictures that come with the launcher. Where the photographs are from and their licences: licenses/WALLPAPERS.md. */
@@ -25,6 +26,13 @@ internal class Picture(id: String, name: String, group: Wallpaper.Group, credit:
             Picture("dunes", "Dunes", Original, PAINTED, R.drawable.wallpaper_dunes),
             Picture("bloom", "Bloom", Original, PAINTED, R.drawable.wallpaper_bloom),
             Picture("graphite", "Graphite", Original, PAINTED, R.drawable.wallpaper_graphite),
+
+            Picture("tide", "Tide", Silk, PAINTED, R.drawable.wallpaper_tide),
+            Picture("ember", "Ember", Silk, PAINTED, R.drawable.wallpaper_ember),
+            Picture("iris", "Iris", Silk, PAINTED, R.drawable.wallpaper_iris),
+            Picture("mint", "Mint", Silk, PAINTED, R.drawable.wallpaper_mint),
+            Picture("midnight", "Midnight", Silk, PAINTED, R.drawable.wallpaper_midnight),
+            Picture("opal", "Opal", Silk, PAINTED, R.drawable.wallpaper_opal),
 
             photo("valley", "Yosemite Valley", Nature, "Aniket Deole", R.drawable.wallpaper_valley),
             photo("halfdome", "Half Dome at Night", Nature, "Ian Beckley", R.drawable.wallpaper_halfdome),

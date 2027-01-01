@@ -6,6 +6,7 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.fake.FakeWorld
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.ui.onboarding.OnboardingState
 import dev.orchard.launcher.ui.onboarding.OnboardingStep
@@ -20,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 class OnboardingFilmTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val world = FakeWorld(LauncherSettings(onboardingDone = false, screensaverMinutes = 0)).apply { shelf.hasAccess.value = false }
+    private val world = FakeWorld(LauncherSettings(look = Look.Classic, onboardingDone = false, screensaverMinutes = 0)).apply { shelf.hasAccess.value = false }
     private val film by lazy { Film(rule, world) }
     private val onboarding get() = film.launcher.topOverlay!!.state as OnboardingState
 

@@ -81,6 +81,7 @@ internal class ShelfBuilder(private val choice: ShelfChoice, private val dismiss
             remaining = remaining,
             isLive = title.isLive,
             intentUri = title.intentUri,
+            watchedAt = title.lastEngagement,
         )
     }
 

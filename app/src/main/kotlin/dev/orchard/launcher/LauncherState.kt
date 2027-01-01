@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import dev.orchard.launcher.design.FrozenScreen
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.IconGrid
+import dev.orchard.launcher.design.IconShape
 import dev.orchard.launcher.design.Motion
 import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Typesetter
@@ -23,6 +24,7 @@ import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BarItem
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherServices
 import dev.orchard.launcher.model.LauncherSettings
@@ -39,6 +41,9 @@ import dev.orchard.launcher.ui.overlay.FolderState
 import dev.orchard.launcher.ui.overlay.ScreensaverState
 import dev.orchard.launcher.ui.overlay.SleepTimer
 import dev.orchard.launcher.ui.overlay.SwitcherState
+import dev.orchard.launcher.ui.prism.PrismPanelState
+import dev.orchard.launcher.ui.prism.PrismState
+import dev.orchard.launcher.ui.settings.PageId
 import dev.orchard.launcher.ui.settings.SettingsState
 import dev.orchard.launcher.ui.shelf.ShelfState
 import kotlinx.coroutines.CoroutineScope
@@ -57,6 +62,7 @@ sealed interface MenuTarget {
     data class App(val id: String, val folderId: String? = null) : MenuTarget
     data class Folder(val folderId: String) : MenuTarget
     data class Title(val item: ShelfItem) : MenuTarget
+    data class Bar(val item: BarItem) : MenuTarget
 }
 
 enum class OverlayBackdrop {
@@ -86,7 +92,8 @@ sealed interface Overlay {
     data object ControlCenter : Overlay {
         override val backdrop get() = OverlayBackdrop.Dim
     }
-    data class Settings(val anchor: Rect?) : Overlay {
+    /** Opens on [page], from where Back leads to the first one. */
+    data class Settings(val anchor: Rect?, val page: PageId? = null) : Overlay {
         override val backdrop get() = OverlayBackdrop.Opaque
     }
     data object Onboarding : Overlay {
@@ -103,7 +110,13 @@ sealed interface Overlay {
 }
 
 @Stable
-class OverlayEntry(val overlay: Overlay, val serial: Int, below: GlassSource) {
+class OverlayEntry(val overlay: Overlay, val serial: Int, below: GlassSource, val prism: Boolean = false) {
+    /** Prism's menus, folders and settings are panels over a home screen that stays in view, only darker. */
+    val backdrop: OverlayBackdrop = when (overlay) {
+        is Overlay.Settings, is Overlay.ContextMenu, is Overlay.Folder, Overlay.Switcher -> if (prism) OverlayBackdrop.Dim else overlay.backdrop
+        else -> overlay.backdrop
+    }
+
     /** 0 = not there, 1 = fully open. The root drives it; draw everything as a function of it. */
     val presence = Moving(0f)
 
@@ -151,8 +164,12 @@ class LauncherState(
     var ready by mutableStateOf(false)
         private set
 
-    val iconGrid: IconGrid by derivedStateOf { IconGrid(settings.columns) }
-    val dockCapacity: Int get() = settings.columns
+    /** What icons look like on the home screen in use, and the one to draw for an app. */
+    val shape: IconShape get() = if (settings.prism) IconShape.Plate else IconShape.Wide
+    fun face(app: AppInfo): ImageBitmap = if (settings.prism) app.art.plate else app.art.tile
+
+    val iconGrid: IconGrid by derivedStateOf { IconGrid(settings.perRow, shape) }
+    val dockCapacity: Int get() = settings.perRow
 
     /** Lays out what is about to be shown; null until the screen has been measured. */
     internal var typesetter: Typesetter? = null
@@ -160,6 +177,11 @@ class LauncherState(
     val hint = FocusHint()
     val shelf = ShelfState(this)
     val home = HomeState(this)
+    val prism = PrismState(this)
+
+    /** The home screen in use. */
+    val surface: HomeSurface get() = if (settings.prism) prism else home
+    private val surfaceGlass: GlassSource get() = if (settings.prism) prism.glass else shelf.glass
     val sleepTimer = SleepTimer(scope) { if (!services.system.sleep()) services.system.openPowerMenu() }
 
     val overlays = mutableStateListOf<OverlayEntry>()
@@ -225,13 +247,13 @@ class LauncherState(
     // region Overlays
 
     fun open(overlay: Overlay): OverlayEntry {
-        val below: GlassSource = topOverlay?.frozen ?: shelf.glass
-        val entry = OverlayEntry(overlay, serial++, below)
+        val below: GlassSource = topOverlay?.frozen ?: surfaceGlass
+        val entry = OverlayEntry(overlay, serial++, below, settings.prism)
         entry.state = when (overlay) {
             is Overlay.ContextMenu -> ContextMenuState(this, entry, overlay)
             is Overlay.Folder -> FolderState(this, entry, overlay)
             Overlay.Switcher -> SwitcherState(this, entry)
-            Overlay.ControlCenter -> ControlCenterState(this, entry)
+            Overlay.ControlCenter -> if (settings.prism) PrismPanelState(this, entry) else ControlCenterState(this, entry)
             is Overlay.Settings -> SettingsState(this, entry, overlay)
             Overlay.Onboarding -> OnboardingState(this, entry)
             Overlay.Optimize -> OnboardingState(this, entry, listOf(OnboardingStep.Speed))
@@ -250,7 +272,7 @@ class LauncherState(
         val optimizer = services.optimizer
         if (optimizer.offered || optimizer.state.first { it != OptimizerState.Unknown } != OptimizerState.Needed) return
         delay(OFFER_AFTER_MS)
-        snapshotFlow { resumed && topOverlay == null && launchSource == null && home.atRest }.first { it }
+        snapshotFlow { resumed && topOverlay == null && launchSource == null && surface.atRest }.first { it }
         optimizer.markOffered()
         open(Overlay.Optimize)
     }
@@ -271,7 +293,7 @@ class LauncherState(
     // region Leaving and coming back
 
     /** Opens an app out of the tile at [from] (canvas px), or out of any other [image] of it. */
-    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = app.art.tile, corner: Float = from.height * CornerFraction, pressed: Float = 0f) {
+    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = face(app), corner: Float = from.height * shape.corner, pressed: Float = 0f) {
         if (app.id == BuiltIn.Settings) {
             open(Overlay.Settings(from))
             return
@@ -355,7 +377,7 @@ class LauncherState(
             topOverlay?.overlay == Overlay.Onboarding -> Unit
             double -> { closeAll(); open(Overlay.Switcher) }
             topOverlay != null -> closeAll()
-            else -> home.returnToTop()
+            else -> surface.returnToTop()
         }
     }
 
@@ -380,11 +402,11 @@ class LauncherState(
             else if (top?.overlay == Overlay.Screensaver) top.state.onKey(key, phase)
             return true
         }
-        if (key == TvKey.Back && phase == KeyPhase.Click && isSecondBack(atHome = top == null && home.atRest)) {
+        if (key == TvKey.Back && phase == KeyPhase.Click && isSecondBack(atHome = top == null && surface.atRest)) {
             open(Overlay.Switcher)
             return true
         }
-        val target = top?.state ?: home
+        val target = top?.state ?: surface
         if (target.onKey(key, phase)) {
             if (move) services.system.playSound(UiSound.Move)
             return true
@@ -398,7 +420,7 @@ class LauncherState(
             }
             key == TvKey.Back && phase == KeyPhase.Click && top != null -> close(top)
             key == TvKey.Back && phase == KeyPhase.LongPress || key == TvKey.Menu && phase == KeyPhase.Click ->
-                if (top == null || top.overlay.backdrop != OverlayBackdrop.Opaque) toggle(Overlay.ControlCenter)
+                if (top == null || top.backdrop != OverlayBackdrop.Opaque) toggle(Overlay.ControlCenter)
             key == TvKey.PlayPause && phase == KeyPhase.Click ->
                 if (services.nowPlaying.nowPlaying.value != null) services.nowPlaying.playPause()
                 else if (top == null) open(Overlay.Switcher)
@@ -421,6 +443,5 @@ class LauncherState(
     companion object {
         const val DOUBLE_PRESS_MS = 420L
         private const val OFFER_AFTER_MS = 2_500L
-        private const val CornerFraction = dev.orchard.launcher.design.Tv.IconCorner
     }
 }

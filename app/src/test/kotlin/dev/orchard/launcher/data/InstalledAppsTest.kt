@@ -144,6 +144,7 @@ class InstalledAppsTest {
         assertEquals(old.accent, new.accent)
         assertEquals(old.accentDeep, new.accentDeep)
         assertTrue(old.tile.asAndroidBitmap().sameAs(new.tile.asAndroidBitmap()))
+        assertTrue("the other shapes as well", old.plate.asAndroidBitmap().sameAs(new.plate.asAndroidBitmap()) && old.square.asAndroidBitmap().sameAs(new.square.asAndroidBitmap()))
     }
 
     @Test fun `installs, updates and removals touch only the app they are about`() {
@@ -167,7 +168,7 @@ class InstalledAppsTest {
         packages.removePackage("tv.mango")
         announce(Intent.ACTION_PACKAGE_REMOVED, "tv.mango")
         eventually("removed") { source.app("tv.mango") == null }
-        eventually("files are cleaned up") { context.cacheDir.resolve("tiles").listFiles()!!.count { it.extension == "png" } == source.apps.value!!.size }
+        eventually("files are cleaned up") { context.cacheDir.resolve("tiles").listFiles()!!.count { it.extension == "png" } == 3 * source.apps.value!!.size }
     }
 
     @Test fun `an app with impossible artwork still gets a tile`() {

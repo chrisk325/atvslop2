@@ -26,6 +26,10 @@ object Motion {
     private val Launch = Movement.Spring(1f, 130f, FINE)
     private val Page = Movement.Spring(1f, 150f, threshold = 0.1f)
     private val FastPage = Movement.Spring(1f, 480f, threshold = 0.1f)
+    private val Glide = Movement.Spring(0.86f, 240f, FINE)
+    private val Pop = Movement.Spring(0.56f, 330f, FINE)
+    private val Jelly = Movement.Spring(0.44f, 250f, FINE)
+    private val Sheet = Movement.Spring(0.92f, 150f, FINE)
     private val Dissolve = Movement.Timed(480, Soft)
 
     /** An element gaining focus. */
@@ -57,6 +61,18 @@ object Motion {
 
     /** An app opening out of its icon, and closing back into it. */
     fun launch(): Movement = Launch
+
+    /** Prism: the Dock's magnifier and the top bar's pill following focus. */
+    fun glide(): Movement = Glide
+
+    /** Prism: menus and panels springing out of what was pressed, a little further than they need to. */
+    fun pop(): Movement = Pop
+
+    /** Goes with [pop] across the other axis; slower to settle, so a pane wobbles like jelly. */
+    fun jelly(): Movement = Jelly
+
+    /** Prism: the sheet with all apps. */
+    fun sheet(): Movement = Sheet
 
     val EaseOut = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
     val EaseInOut = CubicBezierEasing(0.65f, 0f, 0.35f, 1f)

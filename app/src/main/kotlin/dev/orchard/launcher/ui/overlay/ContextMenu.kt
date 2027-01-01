@@ -57,8 +57,12 @@ import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BarItem
+import dev.orchard.launcher.model.BarSide
+import dev.orchard.launcher.model.BarStyle
 import dev.orchard.launcher.model.GridNode
 import dev.orchard.launcher.model.HomeLayout
+import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRowKind
 import dev.orchard.launcher.model.UiSound
@@ -68,9 +72,12 @@ import dev.orchard.launcher.model.folderOf
 import dev.orchard.launcher.model.hide
 import dev.orchard.launcher.model.isInDock
 import dev.orchard.launcher.model.moveOutOfFolder
+import dev.orchard.launcher.model.place
 import dev.orchard.launcher.model.placeInDock
 import dev.orchard.launcher.model.placeInGrid
+import dev.orchard.launcher.model.sideOf
 import dev.orchard.launcher.model.wrapInFolder
+import dev.orchard.launcher.ui.settings.PageId
 import dev.orchard.launcher.ui.shelf.ShelfMetrics
 import java.util.UUID
 import kotlinx.coroutines.flow.first
@@ -82,8 +89,8 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
     /** The held tile will not be where it was when the menu closes, so it fades instead of settling back. */
     internal var uprooted by mutableStateOf(false)
         private set
-    internal var titleArt: ImageBitmap? = null
-    internal var titleRounded = false
+    internal var titleArt: ImageBitmap? = (overlay.target as? MenuTarget.Title)?.takeIf { entry.prism }?.let { launcher.surface.cardOf(it.item.id) }
+    internal var titleRounded = titleArt != null
 
     /** Px per point; set once laid out. */
     internal var density = 1f
@@ -96,7 +103,10 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
 
     private fun close() = launcher.close(entry)
 
-    private fun item(label: String, glyph: Glyph, destructive: Boolean = false, action: () -> Unit) =
+    /** Prism's tiles have room for two short words. */
+    private fun named(long: String, short: String) = if (entry.prism) short else long
+
+    private fun item(label: String, glyph: Glyph?, destructive: Boolean = false, action: () -> Unit) =
         MenuItem(label, glyph, destructive) { close(); action() }
 
     private fun page(vararg groups: List<MenuItem?>, title: String? = null, note: String? = null) =
@@ -106,13 +116,14 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
         is MenuTarget.App -> launcher.app(target.id)?.let { appPage(it, target.folderId) }
         is MenuTarget.Folder -> launcher.layout.folder(target.folderId)?.let(::folderPage)
         is MenuTarget.Title -> titlePage(target.item)
+        is MenuTarget.Bar -> barPage(target.item)
     } ?: page(listOf(MenuItem("Cancel", Glyphs.Close, action = ::close)))
 
     // region Apps
 
     private fun appPage(app: AppInfo, folderId: String?): MenuPage {
         val moveTo = MenuItem("Move to", Glyphs.MoveTo, submenu = { movePage(app, folderId) })
-        val edit = item("Edit Home Screen", Glyphs.Grid) { edit(app.id, folderId) }
+        val edit = item(named("Edit Home Screen", "Rearrange"), Glyphs.Grid) { edit(app.id, folderId) }
         if (app.id == BuiltIn.Settings) return page(listOf(edit, moveTo))
         val recent = services.recents.recents.value.any { it.appId == app.id }
         return page(
@@ -160,13 +171,13 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
         launcher.scope.launch {
             snapshotFlow { launcher.layout }.first { it == services.layout.layout.value }
             // Inside a folder that is still there, focus stays in it.
-            if (focusKey != null && (folderId == null || launcher.layout.folder(folderId) == null)) launcher.home.focus(focusKey)
+            if (focusKey != null && (folderId == null || launcher.layout.folder(folderId) == null)) launcher.surface.focus(focusKey)
         }
     }
 
     private fun edit(key: String, folderId: String?) {
         val folder = launcher.overlays.firstOrNull { !it.closing && (it.state as? FolderState)?.overlay?.folderId == folderId }?.state as? FolderState
-        if (folderId != null && folder != null) folder.beginEditing(key) else launcher.home.beginEditing(key)
+        if (folderId != null && folder != null) folder.beginEditing(key) else launcher.surface.beginEditing(key)
     }
 
     // endregion
@@ -178,7 +189,7 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
                 item("Open", Glyphs.Folder) { afterClosing { launcher.open(overlay) } },
                 item("Rename", Glyphs.Rename) { afterClosing { (launcher.open(overlay).state as FolderState).beginRenaming() } },
             ),
-            listOf(item("Edit Home Screen", Glyphs.Grid) { launcher.home.beginEditing(folder.key) }),
+            listOf(item(named("Edit Home Screen", "Rearrange"), Glyphs.Grid) { launcher.surface.beginEditing(folder.key) }),
             listOf(item("Delete Folder", Glyphs.Trash, destructive = true) {
                 uprooted = true
                 relocate(folder.apps.first()) { layout ->
@@ -206,16 +217,53 @@ class ContextMenuState(val launcher: LauncherState, val entry: OverlayEntry, val
                 item(if (item.progress != null) "Resume" else "Play", Glyphs.Play) {
                     launcher.openTitle(item, titleArt, overlay.anchor, TITLE_CORNER * density, rounded = titleRounded)
                 },
-                app?.let { item("Open ${it.label}", Glyphs.Open) { launcher.launch(it, launcher.home.rectOf(it.id) ?: iconRect(overlay.anchor)) } },
+                app?.let { item(named("Open ${it.label}", "Open App"), Glyphs.Open) { launcher.launch(it, launcher.surface.rectOf(it.id) ?: iconRect(overlay.anchor)) } },
             ),
-            listOf(if (resumable) item("Remove from Continue Watching", Glyphs.Remove) { uprooted = true; services.shelf.dismiss(item) } else null),
+            listOf(
+                if (resumable) item(named("Remove from Continue Watching", "Remove"), Glyphs.Remove) { uprooted = true; services.shelf.dismiss(item) } else null,
+                app?.takeIf { launcher.settings.prism }?.let {
+                    item("Hide Its Titles", Glyphs.Hide) {
+                        uprooted = true
+                        services.settings.update { s -> s.copy(mutedShelves = s.mutedShelves + it.packageName) }
+                    }
+                },
+            ),
+        )
+    }
+
+    /** Everything about one thing on Prism's top bar, and the bar itself. */
+    private fun barPage(held: BarItem): MenuPage {
+        fun change(to: (LauncherSettings) -> LauncherSettings) = services.settings.update(to)
+        return page(
+            listOf(
+                item("Move", Glyphs.Move) { launcher.prism.bar.pickUp(held) },
+                item("Remove", Glyphs.Remove) { change { it.copy(topBar = it.topBar.place(held, null)) } },
+            ),
+            listOf(
+                MenuItem("Add to Bar", Glyphs.Add, submenu = {
+                    val side = launcher.settings.topBar.sideOf(held) ?: BarSide.Right
+                    val others = BarItem.entries.filter { launcher.settings.topBar.sideOf(it) == null }
+                    page(
+                        others.map { new -> item(new.title, null) { change { it.copy(topBar = it.topBar.place(new, side)) } } }
+                            .ifEmpty { listOf(MenuItem("Everything Is There", action = ::close)) },
+                        title = "Add to Bar",
+                    )
+                }),
+                MenuItem("Background", Glyphs.Style, submenu = {
+                    page(
+                        BarStyle.entries.map { style -> MenuItem(style.title, checked = launcher.settings.barStyle == style) { close(); change { it.copy(barStyle = style) } } },
+                        title = "Background",
+                    )
+                }),
+                item("Bar Settings", Glyphs.Settings) { afterClosing { launcher.open(Overlay.Settings(anchor = null, page = PageId.TopBar)) } },
+            ),
         )
     }
 
     /** An icon-shaped rectangle in the middle of a title's card. */
     private fun iconRect(card: Rect): Rect {
         val h = card.height * 0.8f
-        val w = h * Tv.IconAspect
+        val w = h * launcher.shape.aspect
         return Rect(Offset(card.center.x - w / 2, card.center.y - h / 2), Size(w, h))
     }
 
@@ -323,9 +371,10 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
             corner = anchor.height * Tv.IconCorner
             art = { drawFolderTile(minis) }
         }
+        is MenuTarget.Bar -> return
         is MenuTarget.Title -> {
             // The card is on screen already; loading its artwork again would show.
-            val card = remember { launcher.shelf.focusedCard?.takeIf { it.item.id == target.item.id }?.art }
+            val card = remember { launcher.surface.cardOf(target.item.id) }
             val image = card ?: rememberThumbnail(launcher.services.artwork, target.item.artUri, IntSize((anchor.width * density).toInt(), (anchor.height * density).toInt()))
             state.titleArt = image
             state.titleRounded = card != null
@@ -338,9 +387,10 @@ private fun HeldTile(state: ContextMenuState, anchor: Rect) {
     val press = remember {
         Moving(
             when (target) {
-                is MenuTarget.App -> if (target.folderId == null) launcher.home.pressOf(target.id) else 1f
-                is MenuTarget.Folder -> launcher.home.pressOf("folder:${target.folderId}")
+                is MenuTarget.App -> if (target.folderId == null) launcher.surface.pressOf(target.id) else 1f
+                is MenuTarget.Folder -> launcher.surface.pressOf("folder:${target.folderId}")
                 is MenuTarget.Title -> 1f
+                is MenuTarget.Bar -> 0f
             }
         )
     }
@@ -402,7 +452,7 @@ internal object FolderMinis {
 
     fun rect(index: Int, tile: Rect): Rect {
         val h = tile.height * HEIGHT
-        val w = h * Tv.IconAspect
+        val w = h * tile.width / tile.height
         val gap = tile.height * GAP
         val left = tile.center.x - (w * COLUMNS + gap * (COLUMNS - 1)) / 2
         val top = tile.center.y - (h * 3 + gap * 2) / 2
@@ -411,8 +461,8 @@ internal object FolderMinis {
 }
 
 /** A focused folder as Home shows it. */
-internal fun DrawScope.drawFolderTile(minis: List<ImageBitmap>) {
-    val radius = size.height * Tv.IconCorner
+internal fun DrawScope.drawFolderTile(minis: List<ImageBitmap>, corner: Float = Tv.IconCorner) {
+    val radius = size.height * corner
     drawRoundRect(Color(0xB3B9B9C0), cornerRadius = CornerRadius(radius))
     drawRoundRect(Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x33FFFFFF))), cornerRadius = CornerRadius(radius))
     drawRim(radius)

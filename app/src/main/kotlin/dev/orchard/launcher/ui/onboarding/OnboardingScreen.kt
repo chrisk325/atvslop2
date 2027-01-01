@@ -165,7 +165,7 @@ private fun StepView(state: OnboardingState, step: OnboardingStep, index: Int, b
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = (1f - (abs(away()) - 0.08f) / 0.6f).coerceIn(0f, 1f)
     }) {
-        val titleY = if (step == OnboardingStep.Welcome) {
+        val titleY = if (step == OnboardingStep.Welcome) if (state.entry.prism) 400f else {
             Hello(Modifier.offset(560.dp, 130.dp).size(800.dp, (800f * HELLO_HEIGHT / HELLO_WIDTH).dp))
             500f
         } else 128f

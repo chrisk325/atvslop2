@@ -39,6 +39,12 @@ import dev.orchard.launcher.model.GlassQuality
 interface GlassSource {
     /** Draws the blurred scene over the full canvas, at canvas coordinates. State read here re-draws the glass. */
     fun DrawScope.drawScene()
+
+    /**
+     * The same as pictures that each fill the canvas, bottom first, with how opaque and how bright (0..1) each is, for
+     * glass that bends them. False, having drawn nothing, if the scene is made of anything else.
+     */
+    fun eachPicture(draw: (picture: ImageBitmap, alpha: Float, light: Float) -> Unit): Boolean = false
 }
 
 /** The blurred scene behind the current layer: the Home artwork, or the frozen screen under an overlay. */
@@ -62,7 +68,13 @@ fun DrawScope.drawBlurred(image: ImageBitmap, alpha: Float = 1f) {
 /** The canvas in px, whatever the size of the element being drawn. */
 fun DrawScope.canvasSize(): Size = Size(Tv.CanvasWidth.dp.toPx(), Tv.CanvasHeight.dp.toPx())
 
-enum class GlassTier { Liquid, Frosted, Reduced }
+enum class GlassTier {
+    Liquid,
+
+    /** Bends light like [Liquid], on any Android since 10 and for next to nothing: see [FluidLens]. */
+    Fluid,
+    Frosted, Reduced,
+}
 
 val LocalGlassTier = staticCompositionLocalOf { GlassTier.Frosted }
 
@@ -74,6 +86,13 @@ fun GlassQuality.resolve(sdk: Int = Build.VERSION.SDK_INT, lowRam: Boolean): Gla
     }
     GlassQuality.Frosted -> GlassTier.Frosted
     GlassQuality.Reduced -> GlassTier.Reduced
+}
+
+/** In Prism, whose glass needs no shader programs and therefore never has to step down. */
+fun GlassQuality.inPrism(): GlassTier = when (this) {
+    GlassQuality.Reduced -> GlassTier.Reduced
+    GlassQuality.Frosted -> GlassTier.Frosted
+    GlassQuality.Auto, GlassQuality.Liquid -> GlassTier.Fluid
 }
 
 /** Feeds a [GlassSource] to Kyant0's Backdrop. */
@@ -120,6 +139,17 @@ fun Modifier.glass(
                 shadow = null,
                 onDrawSurface = { drawRect(tint) },
             )
+        }
+        GlassTier.Fluid -> {
+            val lens = remember { FluidLens() }
+            this.clip(shape).drawWithContent {
+                val o = currentOrigin.value()
+                val bent = with(lens) { draw(source, o, radius.toPx(), refraction.toPx() * 1.5f, refraction.toPx() * 2.6f) }
+                if (!bent) translate(-o.x, -o.y) { with(source) { drawScene() } }
+                drawRect(tint)
+                drawFluidLight(radius.toPx())
+                drawContent()
+            }
         }
         GlassTier.Frosted -> this.clip(shape).drawWithContent {
             val o = currentOrigin.value()

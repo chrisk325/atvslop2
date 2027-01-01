@@ -39,18 +39,26 @@ object FakeArt {
         Bitmap.createBitmap(TileBaker.WIDTH * 2, TileBaker.HEIGHT * 2, Bitmap.Config.ARGB_8888).also { face(Canvas(it).apply { scale(2f, 2f) }) }
     }
 
-    fun tile(top: Long, bottom: Long, glyph: Canvas.(w: Float, h: Float) -> Unit): TileArt {
+    fun tile(top: Long, bottom: Long, icon: ((Canvas) -> Unit)? = null, glyph: Canvas.(w: Float, h: Float) -> Unit): TileArt {
         val face = { canvas: Canvas ->
             val w = TileBaker.WIDTH.toFloat()
             val h = TileBaker.HEIGHT.toFloat()
             canvas.drawRect(0f, 0f, w, h, Paint().apply { shader = LinearGradient(0f, 0f, 0f, h, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP) })
             canvas.glyph(w, h)
         }
-        return TileBaker.bake(face = face).also { faces[it.tile] = face }
+        return TileBaker.bake(icon = icon, face = face).also { faces[it.tile] = face }
     }
 
     fun wordmark(top: Long, bottom: Long, word: String, color: Long = 0xFFFFFFFF, size: Float = 74f, weight: Int = 750): TileArt =
-        tile(top, bottom) { w, h ->
+        tile(top, bottom, icon = { canvas ->
+            // What an app would have as its square icon: a short name, or only its first letter.
+            val side = TileBaker.SIDE.toFloat()
+            canvas.drawRect(0f, 0f, side, side, Paint().apply { shader = LinearGradient(0f, 0f, 0f, side, top.toInt(), bottom.toInt(), Shader.TileMode.CLAMP) })
+            val mark = if (word.length <= 5) word else word.take(1)
+            val paint = text(if (mark.length == 1) 150f else 88f, color.toInt(), weight)
+            while (paint.measureText(mark) > side * 0.74f) paint.textSize *= 0.95f
+            canvas.drawText(mark, side / 2, side / 2 - (paint.ascent() + paint.descent()) / 2, paint)
+        }) { w, h ->
             val paint = text(size, color.toInt(), weight)
             while (paint.measureText(word) > w * 0.8f) paint.textSize *= 0.94f
             drawText(word, w / 2, h / 2 - (paint.ascent() + paint.descent()) / 2, paint)

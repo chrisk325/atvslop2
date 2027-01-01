@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
+import dev.orchard.launcher.HomeSurface
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.MenuTarget
 import dev.orchard.launcher.Overlay
@@ -25,7 +26,6 @@ import dev.orchard.launcher.design.Movement
 import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.input.KeyPhase
-import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.AppInfo
@@ -38,6 +38,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -49,7 +50,7 @@ import kotlinx.coroutines.withContext
  * the new arrangement with the last one and sends every tile from where it is now to its new place.
  */
 @Stable
-class HomeState(private val launcher: LauncherState) : KeyTarget {
+class HomeState(private val launcher: LauncherState) : HomeSurface {
     /** 0 = the Dock rests at the bottom under the Top Shelf; 1 = the shelf fills the screen and the Dock is gone. */
     val immersion = Moving(0f)
 
@@ -85,9 +86,12 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     internal fun isFolder(key: String?): Boolean = tiles[key]?.isFolder == true
 
-    private val columns by derivedStateOf { launcher.settings.columns }
-    internal val icons: IconGrid by derivedStateOf { IconGrid(columns) }
-    internal val geometry: HomeGeometry by derivedStateOf { HomeGeometry(icons) }
+    private val columns by derivedStateOf { launcher.settings.perRow }
+    internal val icons: IconGrid by derivedStateOf { IconGrid(columns, launcher.shape) }
+
+    /** In Prism this is the sheet with all apps; nothing stands above its Dock. */
+    private val isSheet by derivedStateOf { launcher.settings.prism }
+    internal val geometry: HomeGeometry by derivedStateOf { HomeGeometry(icons, isSheet) }
     private val map: HomeMap by derivedStateOf { HomeMap.of(launcher.layout, launcher.apps, columns) }
 
     /** An empty Dock only takes up space while something can be put into it. */
@@ -129,13 +133,14 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     init {
         launcher.scope.launch { snapshotFlow { map }.collect { sync() } }
+        launcher.scope.launch { snapshotFlow { isSheet }.drop(1).collect { leaveShelf(); redress() } }
         launcher.scope.launch { snapshotFlow { immersed && !launcher.shelf.canEnter }.collect { if (it) leaveShelf() } }
     }
 
     // region Keys
 
     /** Neither in the Top Shelf nor moving apps around: Back has nothing to leave. */
-    val atRest: Boolean get() = !immersed && !editing
+    override val atRest: Boolean get() = !immersed && !editing
 
     override fun onKey(key: TvKey, phase: KeyPhase): Boolean {
         sync()
@@ -236,6 +241,15 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
         settle(Motion.scroll(), held)
     }
 
+    /** The other look has its tiles in other places, and icons of another shape on them. */
+    private fun redress() {
+        sync()
+        for (node in shown.nodes) tiles[node.key]?.let { dress(it, node, shown) }
+        highlighted = null
+        settle(Motion.scroll(), snap = true)
+    }
+
+
     /** Brings everything that depends on focus in line with it: the tiles' states, the page and the Top Shelf. */
     private fun settle(spec: Movement, held: Boolean = false, snap: Boolean = false) {
         val focus = focusKey.takeIf { !immersed }
@@ -259,13 +273,13 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** The Dock app whose titles the Top Shelf shows. It stays while focus is in the grid. */
     private fun highlight(id: String?) {
         val app = id?.let { launcher.app(it) }
-        if (app === highlighted) return
+        if (app === highlighted || isSheet) return
         highlighted = app
         launcher.shelf.show(app)
     }
 
     /** Back to the first Dock icon, scrolling and leaving edit mode as needed. */
-    fun returnToTop() {
+    override fun returnToTop() {
         sync()
         finishEditing()
         leaveShelf()
@@ -274,7 +288,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     /** Moves focus to a tile, scrolling to it; used after an overlay changed the layout. */
-    fun focus(key: String) {
+    override fun focus(key: String) {
         sync()
         val on = if (key in shown) key else shown.folderHolding(key)
         // The store may still be working on the change that brings it here.
@@ -285,7 +299,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     /** Where a tile currently is on the canvas, in px at focus scale 1, or null when off screen. */
-    fun rectOf(key: String): Rect? {
+    override fun rectOf(key: String): Rect? {
         val tile = tiles[key] ?: return null
         val at = tile.position.value
         val top = at.y + pageOffset
@@ -294,19 +308,35 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     }
 
     /** How far a tile is pressed in, 0..1. */
-    internal fun pressOf(key: String): Float = tiles[key]?.motion?.press?.value ?: 0f
+    override fun pressOf(key: String): Float = tiles[key]?.motion?.press?.value ?: 0f
 
     /** Where a tile will be once the page has stopped; for a press that comes while it is still scrolling into view. */
     private fun destinationOf(key: String): Rect? = tiles[key]?.let { rectAt(it.target - Offset(0f, scrollTarget)) }
 
     private fun rectAt(topLeft: Offset) = Rect(topLeft * density, Size(icons.iconWidth, icons.iconHeight) * density)
 
+    override fun cardOf(itemId: String): ImageBitmap? = launcher.shelf.focusedCard?.takeIf { it.item.id == itemId }?.art
+
+    /** Prism: the top bar has focus, and no tile. */
+    internal var barFocused by mutableStateOf(false)
+    internal val away: Boolean get() = barFocused && isSheet
+
+    /** Middle of the focused tile, in points from the left. */
+    internal val focusedX: Float get() = focusKey?.let { tiles[it] }?.let { it.target.x + icons.iconWidth / 2f } ?: 0f
+
+    /** Prism: focus comes in from above, onto the first app that is not in the Dock. */
+    internal fun enterSheet() {
+        sync()
+        column = 0
+        focusSlot(if (shown.grid.isNotEmpty()) Slot(1, 0) else shown.first ?: return)
+    }
+
     // endregion
 
     // region Top Shelf
 
     private fun enterShelf(): Boolean {
-        if (slot.row != 0 || !launcher.shelf.canEnter) return false
+        if (isSheet || slot.row != 0 || !launcher.shelf.canEnter) return false
         launcher.shelf.enter()
         immersed = true
         settle(Motion.scroll())
@@ -327,7 +357,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     // region Edit mode
 
     /** Icons start to wobble and the tile with this key (GridNode.key, or an app id in the Dock) is picked up. */
-    fun beginEditing(key: String) {
+    override fun beginEditing(key: String) {
         sync()
         leaveShelf()
         editing = true
@@ -527,12 +557,12 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
             is GridNode.App -> {
                 val app = launcher.app(node.id) ?: return
                 tile.label = app.label
-                tile.image = app.art.tile
+                tile.image = launcher.face(app)
             }
             is GridNode.Folder -> {
                 tile.label = node.name
                 tile.isFolder = true
-                val icons = node.apps.take(FolderArt.SHOWN).mapNotNull { launcher.app(it)?.art?.tile }
+                val icons = node.apps.take(FolderArt.SHOWN).mapNotNull { launcher.app(it)?.let(launcher::face) }
                 if (icons == tile.baked) return
                 tile.baked = icons
                 launcher.scope.launch { repaint(tile, icons, landing = node.apps.any { it in before }) }
@@ -542,7 +572,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
 
     /** Dissolves a folder's picture into one of [icons]; apps that are still flying in land on it first. */
     private suspend fun repaint(tile: HomeTile, icons: List<ImageBitmap>, landing: Boolean) {
-        val image = withContext(Quiet) { FolderArt.bake(icons) }
+        val image = withContext(Quiet) { FolderArt.of(this@HomeState.icons.shape).bake(icons) }
         if (tile.baked !== icons) return
         if (!arrived || tile !in composed) {
             tile.swap.snapTo(1f)
@@ -583,7 +613,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** From a folder's place to that of [appId] in its picture, in points. */
     private fun insideFolder(appId: String, map: HomeMap): Offset {
         val apps = map.grid.firstNotNullOfOrNull { node -> (node as? GridNode.Folder)?.apps?.takeIf { appId in it } } ?: return Offset.Zero
-        val at = FolderArt.offset(apps.indexOf(appId))
+        val at = FolderArt.of(icons.shape).offset(apps.indexOf(appId))
         return Offset(at.x * icons.iconWidth, at.y * icons.iconHeight)
     }
 
@@ -637,7 +667,7 @@ class HomeState(private val launcher: LauncherState) : KeyTarget {
     /** Icons cascade in once Home is first visible. Nothing waits for it. */
     internal suspend fun arrive() {
         if (arrived) return
-        snapshotFlow { launcher.topOverlay?.overlay?.backdrop != OverlayBackdrop.Opaque && !map.isEmpty }.first { it }
+        snapshotFlow { launcher.topOverlay?.backdrop != OverlayBackdrop.Opaque && !map.isEmpty }.first { it }
         sync()
         arrived = true
         launcher.scope.launch { arrival.animateTo(1f, Motion.fade(420)) }

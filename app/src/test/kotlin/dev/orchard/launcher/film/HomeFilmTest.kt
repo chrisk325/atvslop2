@@ -10,6 +10,7 @@ import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GridNode
 import dev.orchard.launcher.model.HomeLayout
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.hide
 import dev.orchard.launcher.model.moveNode
 import dev.orchard.launcher.model.unhide
@@ -91,7 +92,7 @@ class HomeFilmTest {
     }
 
     @Test fun sixColumnsAndFolder() {
-        val film = Film(rule, FakeWorld(LauncherSettings(columns = 6, onboardingDone = true, screensaverMinutes = 0)))
+        val film = Film(rule, FakeWorld(LauncherSettings(look = Look.Classic, columns = 6, onboardingDone = true, screensaverMinutes = 0)))
         film.start()
         film.run(1200)
         film.still("six-01-rest")

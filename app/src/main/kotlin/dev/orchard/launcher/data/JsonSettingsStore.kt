@@ -3,6 +3,7 @@ package dev.orchard.launcher.data
 import android.content.Context
 import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.SettingsStore
+import dev.orchard.launcher.model.tidy
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,5 +25,5 @@ class JsonSettingsStore(context: Context, scope: CoroutineScope, io: CoroutineDi
         file.write(next)
     }
 
-    private fun LauncherSettings.sane() = copy(columns = columns.coerceIn(5, 6), screensaverMinutes = screensaverMinutes.coerceAtLeast(0))
+    private fun LauncherSettings.sane() = copy(columns = columns.coerceIn(LauncherSettings.FEWEST_COLUMNS, LauncherSettings.MOST_COLUMNS), topBar = topBar.tidy(), screensaverMinutes = screensaverMinutes.coerceAtLeast(0))
 }

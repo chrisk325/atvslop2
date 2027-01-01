@@ -93,7 +93,7 @@ interface ArtworkLoader {
 class KnownLogo(val image: ImageBitmap?)
 
 class Wallpaper(val id: String, val name: String, val group: Group = Group.Original, val credit: String = "") {
-    enum class Group(val title: String) { Nature("Nature"), Space("Space"), Original("Orchard Originals") }
+    enum class Group(val title: String) { Silk("Silk"), Nature("Nature"), Space("Space"), Original("Orchard Originals") }
 }
 
 /** Apps opened from (or seen by) the launcher, most recent first. */
@@ -150,6 +150,12 @@ interface SystemActions {
     /** Puts the TV to sleep; false when the accessibility service that allows it is off. */
     fun sleep(): Boolean
     fun openPowerMenu(): Boolean
+
+    /** How loud media is, 0..1, or null when the TV leaves that to something else, such as a receiver. */
+    fun volume(): Float?
+
+    /** One step louder (+1) or quieter (-1); returns where that leads. */
+    fun changeVolume(step: Int): Float?
 
     /** Used / total memory in MB. */
     fun memory(): Pair<Int, Int>

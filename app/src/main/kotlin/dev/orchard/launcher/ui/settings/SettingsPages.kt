@@ -4,13 +4,19 @@ import dev.orchard.launcher.BuildConfig
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
+import dev.orchard.launcher.model.Accent
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BarItem
+import dev.orchard.launcher.model.BarSide
+import dev.orchard.launcher.model.BarStyle
 import dev.orchard.launcher.model.BlurAmount
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.OptimizerState
 import dev.orchard.launcher.model.Place
 import dev.orchard.launcher.model.SmartTubeState
+import dev.orchard.launcher.model.sideOf
 import dev.orchard.launcher.ui.settings.SettingsAction.Open
 import dev.orchard.launcher.ui.settings.SettingsAction.Toggle
 import java.util.Locale
@@ -25,6 +31,9 @@ object SettingsPages {
 
     fun build(id: PageId, facts: SettingsFacts): SettingsPage = when (id) {
         PageId.Root -> root(facts)
+        PageId.Interface -> looks(facts)
+        PageId.TopBar -> topBar(facts)
+        PageId.AccentColor -> accent(facts)
         PageId.HomeScreen -> homeScreen(facts)
         PageId.TopRow -> topRow(facts)
         PageId.IconSize -> iconSize(facts)
@@ -52,6 +61,18 @@ object SettingsPages {
     private fun root(facts: SettingsFacts) = SettingsPage(
         title = "Settings",
         sections = listOf(
+            SettingsSection(listOfNotNull(
+                SettingsRow(
+                    "interface", "Interface", Art.Screen(facts.settings.look),
+                    "Two home screens, one set of apps. Switch between them whenever you like; your Dock, folders and settings stay.",
+                    value = facts.settings.look.name, action = Open(PageId.Interface),
+                ),
+                SettingsRow(
+                    "topbar", "Top Bar", Art.Plate(Glyph.TopBar, PlateColor.Indigo),
+                    "Choose what stands on the bar at the top, and on which side.",
+                    value = "${facts.settings.topBar.size} Items", action = Open(PageId.TopBar),
+                ).takeIf { facts.settings.prism },
+            )),
             SettingsSection(listOf(
                 SettingsRow(
                     "home", "Home Screen", Art.Plate(Glyph.Dock, PlateColor.Blue),
@@ -111,15 +132,98 @@ object SettingsPages {
         ),
     )
 
+    private fun looks(facts: SettingsFacts) = SettingsPage(
+        title = "Interface",
+        sections = listOf(SettingsSection(listOf(
+            SettingsRow(
+                "Prism", "Prism", Art.Screen(Look.Prism),
+                "A top bar you put together yourself, your apps in one line with their artwork filling the screen, and one feed of what you watch in every app.",
+                checked = facts.settings.look == Look.Prism, action = SettingsAction.Wear(Look.Prism),
+            ),
+            SettingsRow(
+                "Classic", "Classic", Art.Screen(Look.Classic),
+                "Large icons, and above them what the highlighted app has for you.",
+                checked = facts.settings.look == Look.Classic, action = SettingsAction.Wear(Look.Classic),
+            ),
+        ))),
+        start = facts.settings.look.name,
+    )
+
+    private fun topBar(facts: SettingsFacts): SettingsPage {
+        val bar = facts.settings.topBar
+        val plate = Art.Plate(Glyph.TopBar, PlateColor.Indigo)
+        val styles = BarStyle.entries
+        val items = BarItem.entries.map { item ->
+            val side = bar.sideOf(item)
+            // Off, left, center, right, and round again.
+            val next = if (side == null) BarSide.Left else BarSide.entries.getOrNull(side.ordinal + 1)
+            SettingsRow(
+                item.name, item.title, Art.Plate(glyphOf(item), if (side == null) PlateColor.Graphite else PlateColor.Indigo), "${item.about} Press Select to move it along: left, center, right, off.",
+                value = side?.name ?: "Off", action = SettingsAction.OnBar(item, next),
+            )
+        }
+        return SettingsPage("Top Bar", listOf(
+            SettingsSection(listOf(
+                SettingsRow(
+                    "style", "Background", plate, "Glass under each side, glass across the whole screen, or none at all.",
+                    value = facts.settings.barStyle.title, action = SettingsAction.BarBackground(styles[(facts.settings.barStyle.ordinal + 1) % styles.size]),
+                ),
+            )),
+            SettingsSection(items, header = "On the Bar"),
+            SettingsSection(listOf(
+                SettingsRow(
+                    "order", "Change the Order", plate,
+                    "On the Home Screen, hold Select on anything on the bar and choose Move. Then carry it with Left and Right.",
+                ),
+                SettingsRow("resetbar", "Reset Top Bar", Art.Plate(Glyph.Reset, PlateColor.Red), "Back to what was on the bar at first.", action = SettingsAction.ResetBar),
+            )),
+        ))
+    }
+
+    private fun glyphOf(item: BarItem): Glyph = when (item) {
+        BarItem.Home -> Glyph.House
+        BarItem.AllApps -> Glyph.Arrange
+        BarItem.Search -> Glyph.Search
+        BarItem.Assistant -> Glyph.Sparkle
+        BarItem.Recents -> Glyph.Layers
+        BarItem.NowPlaying -> Glyph.PlayPause
+        BarItem.Weather -> Glyph.Weather
+        BarItem.Date -> Glyph.Document
+        BarItem.Clock, BarItem.SleepTimer -> Glyph.Clock
+        BarItem.Network -> Glyph.Shield
+        BarItem.Bluetooth -> Glyph.Remote
+        BarItem.Sound -> Glyph.Speaker
+        BarItem.Display -> Glyph.Tv
+        BarItem.Memory -> Glyph.Chip
+        BarItem.Wallpaper -> Glyph.Photo
+        BarItem.Screensaver, BarItem.Sleep -> Glyph.Moon
+        BarItem.Control -> Glyph.Gauge
+        BarItem.Settings -> Glyph.Gear
+    }
+
+    private fun accent(facts: SettingsFacts) = SettingsPage(
+        title = "Accent Color",
+        sections = listOf(SettingsSection(Accent.entries.map {
+            SettingsRow(
+                it.name, it.title, Art.Plate(Glyph.Ring, PlateColor.Indigo),
+                if (it == Accent.Artwork) "The light around what you highlight takes its color from the picture behind it." else "The light around what you highlight, and progress bars.",
+                checked = facts.settings.accent == it, action = SettingsAction.Light(it),
+            )
+        })),
+        start = facts.settings.accent.name,
+    )
+
+    private val sizes = listOf(5 to "Large", 6 to "Standard", 7 to "Small", 8 to "Extra Small")
+
     private fun homeScreen(facts: SettingsFacts): SettingsPage {
         return SettingsPage(
             title = "Home Screen",
-            sections = listOf(
+            sections = listOfNotNull(
                 SettingsSection(listOf(
                     SettingsRow(
                         "toprow", "Top Row Apps", Art.Plate(Glyph.Dock, PlateColor.Blue),
-                        "Choose up to ${facts.settings.columns} apps for the top row and put them in order. Highlighting one shows what you can watch in it.",
-                        value = "${facts.layout.dock.size} of ${facts.settings.columns}", action = Open(PageId.TopRow),
+                        "Choose up to ${facts.settings.perRow} apps for the top row and put them in order. Highlighting one shows what you can watch in it.",
+                        value = "${facts.layout.dock.size} of ${facts.settings.perRow}", action = Open(PageId.TopRow),
                     ),
                     SettingsRow(
                         "order", "App Order", Art.Plate(Glyph.Arrange, PlateColor.Indigo),
@@ -127,11 +231,17 @@ object SettingsPages {
                         action = SettingsAction.ArrangeApps,
                     ),
                     SettingsRow(
-                        "size", "Icon Size", Art.Home(facts.settings.columns),
-                        "Fit five large icons or six standard ones in each row.",
-                        value = if (facts.settings.columns >= 6) "Standard" else "Large", action = Open(PageId.IconSize),
+                        "size", "Icon Size", Art.Home(facts.settings.perRow),
+                        "How many icons fit in each row. The top row holds just as many.",
+                        value = sizes.firstOrNull { it.first == facts.settings.columns }?.second, action = Open(PageId.IconSize),
                     ),
                 )),
+                SettingsSection(listOfNotNull(
+                    toggle(
+                        facts, Flag.DockRecents, "Show Recent Apps", Art.Plate(Glyph.Dock, PlateColor.Teal),
+                        "The apps you used last follow your favorites at the top of the Home Screen.",
+                    ).takeIf { facts.settings.prism },
+                )).takeIf { it.rows.isNotEmpty() },
                 SettingsSection(listOf(
                     SettingsRow(
                         "reset", "Reset Home Screen Layout", Art.Plate(Glyph.Reset, PlateColor.Red),
@@ -144,14 +254,14 @@ object SettingsPages {
     }
 
     private fun topRow(facts: SettingsFacts): SettingsPage {
-        val full = facts.layout.dock.size >= facts.settings.columns
+        val full = facts.layout.dock.size >= facts.settings.perRow
         val rows = facts.apps.filter { it.id !in facts.layout.hidden }.map { app ->
             val inDock = app.id in facts.layout.dock
             SettingsRow(
                 app.id, app.label, Art.App(app.id),
                 detail = when {
                     inDock -> "In the top row. Press Select to move it back among your other apps."
-                    full -> "The top row holds ${facts.settings.columns} apps and is full. Take one out to make room for ${app.label}."
+                    full -> "The top row holds ${facts.settings.perRow} apps and is full. Take one out to make room for ${app.label}."
                     else -> "Press Select to add ${app.label} to the top row."
                 },
                 checked = inDock, action = SettingsAction.ToggleDock(app.id),
@@ -161,17 +271,14 @@ object SettingsPages {
     }
 
     private fun iconSize(facts: SettingsFacts): SettingsPage {
-        fun option(columns: Int, title: String, detail: String) = SettingsRow(
-            "$columns", title, Art.Home(columns), detail, checked = facts.settings.columns == columns, action = SettingsAction.Columns(columns),
-        )
-        return SettingsPage(
-            title = "Icon Size",
-            sections = listOf(SettingsSection(listOf(
-                option(5, "Large", "Five icons in each row, and five apps in the top row."),
-                option(6, "Standard", "Six smaller icons in each row, and six apps in the top row."),
-            ))),
-            start = "${facts.settings.columns}",
-        )
+        val rows = sizes.map { (columns, title) ->
+            val fit = facts.settings.copy(columns = columns).perRow
+            SettingsRow(
+                "$columns", title, Art.Home(fit), "$fit icons in each row, and up to $fit apps in the top row.",
+                checked = facts.settings.columns == columns, action = SettingsAction.Columns(columns),
+            )
+        }
+        return SettingsPage("Icon Size", listOf(SettingsSection(rows)), start = "${facts.settings.columns}")
     }
 
     private fun hiddenApps(facts: SettingsFacts) = SettingsPage(
@@ -276,7 +383,7 @@ object SettingsPages {
         return SettingsPage(
             title = "Appearance",
             sections = listOf(
-                SettingsSection(listOf(
+                SettingsSection(listOfNotNull(
                     SettingsRow(
                         "wallpaper", "Wallpaper", Art.Picture(facts.settings.wallpaper),
                         "The picture behind your apps.",
@@ -288,15 +395,24 @@ object SettingsPages {
                         value = blurName(facts.settings.blur), action = Open(PageId.BackgroundBlur),
                     ),
                     toggle(
+                        facts, Flag.AppArtwork, "Artwork Behind Apps", Art.Plate(Glyph.Photo, PlateColor.Orange),
+                        "Highlight an app and the artwork of what you are watching in it fills the screen.",
+                    ).takeIf { facts.settings.prism },
+                    toggle(
                         facts, Flag.MatchArtwork, "Artwork Behind Titles", Art.Plate(Glyph.Match, PlateColor.Teal),
                         "Move up to a title and its artwork fills the screen. When off, your wallpaper always stays.",
                     ),
                 )),
-                SettingsSection(listOf(
+                SettingsSection(listOfNotNull(
+                    SettingsRow(
+                        "accent", "Accent Color", Art.Plate(Glyph.Ring, PlateColor.Indigo), "The light around what you highlight.",
+                        value = facts.settings.accent.title, action = Open(PageId.AccentColor),
+                    ).takeIf { facts.settings.prism },
+                    // Prism has its clock on the top bar.
                     toggle(
                         facts, Flag.Clock, "Clock", Art.Plate(Glyph.Clock, PlateColor.Blue),
                         "Show the time in the corner of the Home Screen.",
-                    ),
+                    ).takeIf { !facts.settings.prism },
                     toggle(
                         facts, Flag.Clock24, "24-Hour Time", Art.Plate(Glyph.Clock24, PlateColor.Blue),
                         "Show 21:41 instead of 9:41.",
@@ -607,8 +723,12 @@ object SettingsPages {
         return SettingsPage(
             title = "Glass Quality",
             sections = listOf(SettingsSection(listOf(
-                option(GlassQuality.Auto, "Orchard starts with the best glass this TV supports and picks a lighter one if animations are not smooth. The blur always stays."),
-                option(GlassQuality.Liquid, "Light bends at the edges of every panel, as if it were real glass. Needs Android 13 and a capable graphics chip."),
+                option(
+                    GlassQuality.Auto,
+                    if (facts.settings.prism) "Light bends at the edges of every panel. Prism does that in a way any TV can keep up with, so there is nothing to step down from."
+                    else "Orchard starts with the best glass this TV supports and picks a lighter one if animations are not smooth. The blur always stays.",
+                ),
+                option(GlassQuality.Liquid, if (facts.settings.prism) "The same as Auto in Prism. In Classic it needs Android 13." else "Light bends at the edges of every panel, as if it were real glass. Needs Android 13 and a capable graphics chip."),
                 option(GlassQuality.Frosted, "Softly blurred glass without the bending. Looks great on any TV and is easy to draw."),
                 option(GlassQuality.Reduced, "Plain translucent panels with no blur, for the smallest boxes."),
             ))),

@@ -52,7 +52,15 @@ private object BlurSerializer : KSerializer<Int> {
 @Immutable
 @Serializable
 data class LauncherSettings(
-    /** 5 matches Apple TV; 6 gives smaller icons. Also the Dock's capacity. */
+    val look: Look = Look.Prism,
+    val accent: Accent = Accent.Artwork,
+    val topBar: List<BarEntry> = TopBar.Default,
+    val barStyle: BarStyle = BarStyle.Clear,
+    /** Prism's Dock also shows the apps used last. */
+    val dockRecents: Boolean = true,
+    /** Prism fills the screen with the artwork of what the highlighted app has on. */
+    val appArtwork: Boolean = true,
+    /** 5 matches Apple TV; more gives smaller icons, up to [MOST_COLUMNS]. Also the Dock's capacity. */
     val columns: Int = 5,
     val glass: GlassQuality = GlassQuality.Auto,
     /** Id of a built-in wallpaper. */
@@ -88,4 +96,13 @@ data class LauncherSettings(
     val onboardingDone: Boolean = false,
 ) {
     val usesFahrenheit: Boolean get() = fahrenheit ?: Locale.getDefault().prefersFahrenheit()
+    val prism: Boolean get() = look == Look.Prism
+
+    /** How many icons stand next to each other, and how many the Dock holds. Prism's are smaller, so more of them fit. */
+    val perRow: Int get() = if (prism) columns + 2 else columns
+
+    companion object {
+        const val FEWEST_COLUMNS = 5
+        const val MOST_COLUMNS = 8
+    }
 }

@@ -27,7 +27,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** A living room's worth of apps and shows, driving the real UI through [LauncherServices]. */
-class FakeWorld(settings: LauncherSettings = LauncherSettings(onboardingDone = true, screensaverMinutes = 0)) {
+class FakeWorld(settings: LauncherSettings = LauncherSettings(look = Look.Classic, onboardingDone = true, screensaverMinutes = 0)) {
     val apps = FakeApps()
     val shelf = FakeShelf()
     val layout = FakeLayout()
@@ -267,6 +267,9 @@ class FakeSystem : SystemActions {
     override fun sleep() = did("sleep")
     override fun openPowerMenu() = did("power")
     override fun memory() = 1740 to 2914
+    var loudness: Float? = 0.4f
+    override fun volume() = loudness
+    override fun changeVolume(step: Int): Float? { loudness = loudness?.let { (it + step * 0.1f).coerceIn(0f, 1f) }; return loudness }
     override fun freeMemory(): Int { did("free"); return 312 }
     override fun networkState() = network
     override fun deviceName() = "Living Room"

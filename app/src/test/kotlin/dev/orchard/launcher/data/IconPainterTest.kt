@@ -202,4 +202,22 @@ class IconPainterTest {
         File(dir, "icons.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(tiles.all { it.accent.alpha == 1f })
     }
+
+    /** The small square icon next to titles and names. It has to reach its corners, or a circle cut from it would show gaps. */
+    @Test fun `every kind of icon fills a square`() {
+        val icons = listOf(adaptiveGlyph, adaptiveGradient, adaptiveFullBleed, plate, square, freeform, darkGlyph, picture, banner, wordmark)
+        val side = TileBaker.SIDE
+        val sheet = Bitmap.createBitmap(icons.size * (side + 20) + 20, side + 40, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(sheet).apply { drawColor(0xFF3C4453.toInt()) }
+        icons.forEachIndexed { i, icon ->
+            val small = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            IconPainter.paintIcon(Canvas(small), side, icon)
+            canvas.drawBitmap(small, 20f + i * (side + 20), 20f, null)
+            for ((x, y) in listOf(0 to side / 2, side - 1 to side / 2, side / 2 to 0, side / 2 to side - 1)) {
+                assertEquals("icon $i at $x, $y", 255, Color.alpha(small.getPixel(x, y)))
+            }
+        }
+        val dir = File(System.getProperty("captures.dir") ?: "../captures").apply { mkdirs() }
+        File(dir, "icons-square.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
 }

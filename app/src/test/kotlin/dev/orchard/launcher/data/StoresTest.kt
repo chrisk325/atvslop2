@@ -5,6 +5,7 @@ import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.Look
 import dev.orchard.launcher.model.createFolder
 import dev.orchard.launcher.model.placeInDock
 import dev.orchard.launcher.design.Hardware
@@ -37,7 +38,10 @@ class StoresTest {
 
     private fun settings() = JsonSettingsStore(context, appScope())
 
-    private fun layout(apps: ListedApps, settings: JsonSettingsStore = settings()) =
+    /** Classic's Dock holds as many apps as there are columns. */
+    private fun classic() = settings().apply { update { it.copy(look = Look.Classic) } }
+
+    private fun layout(apps: ListedApps, settings: JsonSettingsStore = classic()) =
         JsonLayoutStore(context, appScope(), apps, settings).also { store -> if (apps.apps.value != null) eventually("layout is ready") { store.layout.value != null } }
 
     @Test fun `settings survive a restart and are there at once`() {
@@ -126,7 +130,7 @@ class StoresTest {
     }
 
     @Test fun `a wider dock and back changes nothing for good`() {
-        val settings = settings()
+        val settings = classic()
         val apps = ListedApps(*all.toTypedArray())
         settings.update { it.copy(columns = 6) }
         val store = layout(apps, settings)
@@ -137,6 +141,17 @@ class StoresTest {
         assertEquals(wide.dock.last(), store.layout.value!!.grid.first().key)
         settings.update { it.copy(columns = 6) }
         eventually("wide") { store.layout.value == wide }
+    }
+
+    @Test fun `trying the other look leaves every app where it was`() {
+        val settings = settings()
+        val store = layout(ListedApps(*all.toTypedArray()), settings)
+        val prism = store.layout.value!!
+        assertEquals(7, prism.dock.size)
+        settings.update { it.copy(look = Look.Classic) }
+        eventually("classic") { store.layout.value!!.dock.size == 5 }
+        settings.update { it.copy(look = Look.Prism) }
+        eventually("prism again") { store.layout.value == prism }
     }
 
     @Test fun `recents are capped, persistent and only name installed apps`() {

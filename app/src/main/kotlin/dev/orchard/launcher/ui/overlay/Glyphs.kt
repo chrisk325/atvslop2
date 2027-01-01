@@ -91,6 +91,17 @@ internal object Glyphs {
     val Screensaver = Glyph(box(4f, 6f, 24f, 16.6f, 4.2f) + "M12 26.6 H20 M8.4 18.4 L12.8 13.2 L16.4 17.2 L19 14.6 L23.6 18.4")
     val Settings = Glyph(gear() + ring(16f, 16f, 4.2f))
 
+    val Apps = Glyph(solid = buildString { for (y in 0..2) for (x in 0..2) append(dot(7.2f + x * 8.8f, 7.2f + y * 8.8f, 2.5f)) })
+    val Recents = Glyph(box(4.5f, 10.5f, 17f, 16f, 4.4f) + "M10.5 6 H21.6 A5 5 0 0 1 26.6 11 V21.6")
+    val Microphone = Glyph("M7.4 15.4 A8.6 8.6 0 0 0 24.6 15.4 M16 24 V28 M11.6 28 H20.4", box(11.6f, 3.6f, 8.8f, 16.4f, 4.4f))
+    val Display = Glyph(box(3.8f, 6f, 24.4f, 16.6f, 4f) + "M11 27 H21")
+    val Memory = Glyph(box(7.5f, 7.5f, 17f, 17f, 4f) + "M12 3.8 V7 M20 3.8 V7 M12 25 V28.2 M20 25 V28.2 M3.8 12 H7 M3.8 20 H7 M25 12 H28.2 M25 20 H28.2", box(12.6f, 12.6f, 6.8f, 6.8f, 1.6f))
+    val Wallpaper = Glyph(box(4f, 6f, 24f, 20f, 5f) + "M5 22.4 L11.2 16.2 A1.6 1.6 0 0 1 13.4 16.2 L22 24.8 M18.6 21.4 L21.2 18.8 A1.6 1.6 0 0 1 23.4 18.8 L27.4 22.8", dot(20.6f, 12.4f, 2.1f))
+    val Controls = Glyph(box(4f, 5.6f, 24f, 9f, 4.5f) + box(4f, 17.6f, 24f, 9f, 4.5f), dot(23.4f, 10.1f, 2.5f) + dot(8.6f, 22.1f, 2.5f))
+    val Move = Glyph("M16 4.6 V27.4 M4.6 16 H27.4 M12.4 8 L16 4.4 L19.6 8 M12.4 24 L16 27.6 L19.6 24 M8 12.4 L4.4 16 L8 19.6 M24 12.4 L27.6 16 L24 19.6")
+    val Add = Glyph(ring(16f, 16f, 11.5f) + "M16 11 V21 M11 16 H21")
+    val Style = Glyph("M16 4.6 A11.4 11.4 0 1 0 16 27.4 A11.4 11.4 0 1 0 16 4.6 Z", "M16 4.6 A11.4 11.4 0 0 1 16 27.4 Z")
+
     private fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
         "M${x + r} $y H${x + w - r} A$r $r 0 0 1 ${x + w} ${y + r} V${y + h - r} A$r $r 0 0 1 ${x + w - r} ${y + h} H${x + r} A$r $r 0 0 1 $x ${y + h - r} V${y + r} A$r $r 0 0 1 ${x + r} $y Z "
 

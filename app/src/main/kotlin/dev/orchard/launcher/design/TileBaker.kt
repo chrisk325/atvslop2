@@ -6,7 +6,10 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.Build
@@ -22,25 +25,47 @@ object TileBaker {
     const val WIDTH = 400
     const val HEIGHT = 240
 
+    /** A [TileArt.plate], as large as it gets on Prism's pages. */
+    const val PLATE_WIDTH = 336
+    const val PLATE_HEIGHT = 189
+
+    /** A [TileArt.square]. */
+    const val SIDE = 112
+
     /**
      * [face] paints the full [WIDTH] x [HEIGHT] rectangle; corners and rim are added here. Call off the main thread.
      * [save] sees the finished pixels and their two accents before they move to graphics memory.
      */
-    fun bake(save: ((tile: Bitmap, accent: Int, deep: Int) -> Unit)? = null, face: (Canvas) -> Unit): TileArt {
+    fun bake(
+        save: ((tile: Bitmap, plate: Bitmap, square: Bitmap, accent: Int, deep: Int) -> Unit)? = null,
+        /** Paints the [SIDE] x [SIDE] icon; null = the middle of the [face]. */
+        icon: ((Canvas) -> Unit)? = null,
+        face: (Canvas) -> Unit,
+    ): TileArt {
         val flat = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
         face(Canvas(flat))
         val (accent, deep) = accents(flat)
         val rounded = round(flat)
+        val small = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888)
+        if (icon != null) icon(Canvas(small))
+        else Canvas(small).drawBitmap(
+            flat, Rect((WIDTH - HEIGHT) / 2, 0, (WIDTH + HEIGHT) / 2, HEIGHT), Rect(0, 0, SIDE, SIDE), Paint(Paint.FILTER_BITMAP_FLAG),
+        )
+        val cut = Bitmap.createBitmap(PLATE_WIDTH, PLATE_HEIGHT, Bitmap.Config.ARGB_8888)
+        val trim = (HEIGHT - WIDTH * PLATE_HEIGHT / PLATE_WIDTH) / 2
+        Canvas(cut).drawBitmap(flat, Rect(0, trim, WIDTH, HEIGHT - trim), Rect(0, 0, PLATE_WIDTH, PLATE_HEIGHT), Paint(Paint.FILTER_BITMAP_FLAG))
         flat.recycle()
-        save?.invoke(rounded, accent, deep)
-        return TileArt(rounded.toGpu(), androidx.compose.ui.graphics.Color(accent), androidx.compose.ui.graphics.Color(deep))
+        val plate = round(cut, IconShape.Plate.corner)
+        cut.recycle()
+        save?.invoke(rounded, plate, small, accent, deep)
+        return TileArt(rounded.toGpu(), androidx.compose.ui.graphics.Color(accent), androidx.compose.ui.graphics.Color(deep), plate.toGpu(), small.toGpu())
     }
 
-    /** A copy of [src] with continuous corners of [Tv.IconCorner] and light on its edges. */
-    fun round(src: Bitmap): Bitmap {
+    /** A copy of [src] with continuous corners of [corner] times its height and light on its edges. */
+    fun round(src: Bitmap, corner: Float = Tv.IconCorner): Bitmap {
         val w = src.width.toFloat()
         val h = src.height.toFloat()
-        val radius = h * Tv.IconCorner
+        val radius = h * corner
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawPath(Squircle.path(RectF(0f, 0f, w, h), radius), Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -105,6 +130,26 @@ object TileBaker {
         Canvas(bitmap).drawRoundRect(RectF(pad, pad, pad + w, pad + h), corner * scale, corner * scale, Paint(Paint.ANTI_ALIAS_FLAG))
         Blur.soften(bitmap, radius = (pad * 0.27f).toInt().coerceAtLeast(1))
         return bitmap.asImageBitmap().also { shadows.put(key, it) }
+    }
+
+    private val glows = LruCache<Long, ImageBitmap>(8)
+
+    /** What a [shadow] leaves outside the tile, for light around one that is see-through or already painted. Tint it. */
+    fun glow(width: Int, height: Int, corner: Float): ImageBitmap {
+        val key = width.toLong() shl 40 or (height.toLong() shl 20) or corner.toLong()
+        glows[key]?.let { return it }
+        val scale = 0.25f
+        val pad = height * SHADOW_PAD * scale
+        val w = width * scale
+        val h = height * scale
+        val bitmap = Bitmap.createBitmap((w + pad * 2).toInt(), (h + pad * 2).toInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawRoundRect(RectF(pad, pad, pad + w, pad + h), corner * scale, corner * scale, Paint(Paint.ANTI_ALIAS_FLAG))
+        Blur.soften(bitmap, radius = (pad * 0.2f).toInt().coerceAtLeast(1))
+        canvas.drawRoundRect(RectF(pad, pad, pad + w, pad + h), corner * scale, corner * scale, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        })
+        return bitmap.asImageBitmap().also { glows.put(key, it) }
     }
 
     private val masks = LruCache<Long, Bitmap>(6)

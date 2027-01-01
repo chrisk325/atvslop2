@@ -118,8 +118,8 @@ internal fun TitleCard(launcher: LauncherState, slot: Swap.Slot<ShelfPage>, row:
 
 /** The size a card's artwork is painted at: sharp even while focused. */
 internal data class CardCut(val width: Int, val height: Int, val corner: Int, val shaded: Boolean) {
-    constructor(width: Float, height: Float, density: Float, shaded: Boolean) :
-        this(ShelfMetrics.pixels(width, density), ShelfMetrics.pixels(height, density), ShelfMetrics.pixels(ShelfMetrics.CardCorner, density), shaded)
+    constructor(width: Float, height: Float, density: Float, shaded: Boolean, corner: Float = ShelfMetrics.CardCorner) :
+        this(ShelfMetrics.pixels(width, density), ShelfMetrics.pixels(height, density), ShelfMetrics.pixels(corner, density), shaded)
 }
 
 /** The second line below a card. */

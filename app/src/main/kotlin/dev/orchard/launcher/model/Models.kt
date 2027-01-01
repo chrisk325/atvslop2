@@ -20,7 +20,15 @@ class AppInfo(
  * [accent] / [accentDeep] are colours taken from it, used for the launch splash and for apps that publish no artwork.
  */
 @Immutable
-class TileArt(val tile: ImageBitmap, val accent: Color, val accentDeep: Color)
+class TileArt(
+    val tile: ImageBitmap,
+    val accent: Color,
+    val accentDeep: Color,
+    /** The same picture as a 16:9 card with tighter corners, for Prism. */
+    val plate: ImageBitmap = tile,
+    /** The app's icon proper, small and square, without round corners: [plate]'s companion for lists and captions. */
+    val square: ImageBitmap = tile,
+)
 
 /** What an app shows in the Top Shelf while it is highlighted in the Dock. */
 @Immutable
@@ -54,6 +62,8 @@ data class ShelfItem(
     val isLive: Boolean = false,
     /** Deep link that plays or opens the title in its app. */
     val intentUri: String? = null,
+    /** When it was last watched, as far as its app says; 0 if it does not. Orders titles of different apps. */
+    val watchedAt: Long = 0L,
 )
 
 /** Full-screen artwork: a sharp image plus a small pre-blurred copy that all glass on top of it samples. */

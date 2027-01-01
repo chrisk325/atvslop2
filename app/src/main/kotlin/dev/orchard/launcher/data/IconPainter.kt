@@ -56,6 +56,50 @@ internal object IconPainter {
         }
     }
 
+    /** An app's icon as a square of [side] px, filled to its edges and corners. */
+    fun paintIcon(canvas: Canvas, side: Int, icon: Drawable) {
+        val whole = RectF(0f, 0f, side.toFloat(), side.toFloat())
+        val smooth = Paint(Paint.FILTER_BITMAP_FLAG)
+        if (icon is AdaptiveIconDrawable) {
+            val front: Drawable? = icon.foreground
+            val back: Drawable? = icon.background
+            if (back == null || Ink(back.render(LAYER, LAYER)).coverage < 0.98f) front?.let { paintPlate(canvas, Ink(it.render(LAYER, LAYER))) }
+            val layer = side * LAYER / VIEWPORT
+            val inset = (side - layer) / 2
+            for (drawable in listOfNotNull(back, front)) {
+                drawable.setBounds(inset, inset, inset + layer, inset + layer)
+                drawable.draw(canvas)
+            }
+            return
+        }
+        val ratio = if (icon.intrinsicWidth > 0 && icon.intrinsicHeight > 0) icon.intrinsicWidth / icon.intrinsicHeight.toFloat() else 1f
+        val art = if (ratio >= 1f) icon.render(side, (side / ratio).roundToInt().coerceAtLeast(1)) else icon.render((side * ratio).roundToInt().coerceAtLeast(1), side)
+        val box = requireNotNull(opaqueBox(art, 160)) { "Empty icon" }
+        fun fitted(share: Float): RectF {
+            val scale = side * share / max(box.width(), box.height())
+            val w = box.width() * scale / 2
+            val h = box.height() * scale / 2
+            return RectF(side / 2f - w, side / 2f - h, side / 2f + w, side / 2f + h)
+        }
+        val inner = inset(box)
+        val solid = listOf(inner.left, inner.right - 1).all { x -> listOf(inner.top, inner.bottom - 1).all { y -> Color.alpha(art.getPixel(x, y)) > 200 } }
+        when {
+            // A banner for an icon: whole, on its own colour.
+            solid && box.width() >= box.height() * SQUARISH -> {
+                val rim = edge(art, box)
+                fill(canvas, rim.top, rim.bottom)
+                canvas.drawBitmap(art, inner, fitted(1f), smooth)
+            }
+            // A loose glyph gets a plate to stand on.
+            !isPlate(art, box) -> {
+                paintPlate(canvas, Ink(art))
+                canvas.drawBitmap(art, box, fitted(0.68f), smooth)
+            }
+            else -> canvas.drawBitmap(art, inner, whole, smooth)
+        }
+        art.recycle()
+    }
+
     fun paintBlank(canvas: Canvas) = fill(canvas, 0xFF48484D.toInt(), 0xFF2A2A2E.toInt())
 
     /** For an app without any usable artwork: its initial, on a colour of its own. */
