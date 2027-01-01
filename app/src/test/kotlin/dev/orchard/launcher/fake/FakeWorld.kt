@@ -213,7 +213,8 @@ class FakeArtwork : ArtworkLoader {
         val key = "soft:$blur:$id"
         return scenes.getOrPut(key) {
             val picture = Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).asImageBitmap()
-            SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred)
+            val light = if (blur >= Blur.LIGHT) picture else Blur.backdrop(sharp.sharp.asAndroidBitmap(), Blur.LIGHT).asImageBitmap()
+            SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred, light = light)
         }
     }
     override suspend fun logo(app: AppInfo): ImageBitmap? = logos.getOrPut(app.id) {

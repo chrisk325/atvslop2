@@ -138,7 +138,7 @@ internal object Backcloth {
     }
 
     /** For blurred artwork behind the grid. */
-    fun dim() = light.fill(DIMMED)
+    fun dim(to: Float = DIMMED) = light.fill(to)
 
     fun DrawScope.draw(image: ImageBitmap, alpha: Float) {
         val shown = (alpha * 255 + 0.5f).toInt().coerceIn(0, 255)

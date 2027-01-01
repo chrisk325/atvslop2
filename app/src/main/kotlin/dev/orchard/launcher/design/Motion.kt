@@ -27,6 +27,8 @@ object Motion {
     private val Page = Movement.Spring(1f, 150f, threshold = 0.1f)
     private val FastPage = Movement.Spring(1f, 480f, threshold = 0.1f)
     private val Glide = Movement.Spring(0.86f, 240f, FINE)
+    private val Lead = Movement.Spring(0.8f, 400f, FINE)
+    private val Trail = Movement.Spring(0.96f, 360f, FINE)
     private val Pop = Movement.Spring(0.56f, 330f, FINE)
     private val Jelly = Movement.Spring(0.44f, 250f, FINE)
     private val Sheet = Movement.Spring(0.92f, 150f, FINE)
@@ -64,6 +66,10 @@ object Motion {
 
     /** Prism: the Dock's magnifier and the top bar's pill following focus. */
     fun glide(): Movement = Glide
+
+    /** Prism: the front and the back of a highlight that flows from one option to the next. */
+    fun lead(): Movement = Lead
+    fun trail(): Movement = Trail
 
     /** Prism: menus and panels springing out of what was pressed, a little further than they need to. */
     fun pop(): Movement = Pop

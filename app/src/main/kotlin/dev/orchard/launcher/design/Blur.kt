@@ -77,6 +77,9 @@ object Blur {
         return out
     }
 
+    /** The blur of [BlurAmount] that a page full of icons has at least. */
+    const val LIGHT = 10
+
     /** Against this a white logo has a contrast of 4.5 : 1. */
     private const val BRIGHTEST = 0.18
 

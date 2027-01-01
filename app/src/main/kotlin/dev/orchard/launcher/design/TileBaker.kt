@@ -132,7 +132,7 @@ object TileBaker {
         return bitmap.asImageBitmap().also { shadows.put(key, it) }
     }
 
-    private val glows = LruCache<Long, ImageBitmap>(8)
+    private val glows = LruCache<Long, ImageBitmap>(12)
 
     /** What a [shadow] leaves outside the tile, for light around one that is see-through or already painted. Tint it. */
     fun glow(width: Int, height: Int, corner: Float): ImageBitmap {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -37,7 +38,6 @@ import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.drawTile
-import dev.orchard.launcher.design.focusRing
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.ui.overlay.GlyphIcon
 import dev.orchard.launcher.ui.overlay.Glyphs
@@ -128,6 +128,17 @@ private fun Page(state: SettingsState, page: PageEntry) {
         val layout = page.layout
         val active = page === state.top
         var index = 0
+        val glider = remember { Glider() }
+        val scope = rememberCoroutineScope()
+        val calm = state.launcher.settings.reduceMotion
+        fun rect(at: Int) = Rect(Offset(MARGIN, layout.rowTops.getOrElse(at) { 0f }), Size(SidePanel.WIDTH - 2 * MARGIN, SidePanel.ROW))
+        LaunchedEffect(page.focus, layout) { glider.moveTo(rect(page.focus), scope, calm) }
+        val press = remember { Moving(0f) }
+        val down = active && state.pressed
+        LaunchedEffect(down) { press.animateTo(if (down) 1f else 0f, if (down) Motion.press() else Motion.release()) }
+        Spacer(Modifier.fillMaxSize().graphicsLayer { translationY = (SidePanel.LIST_TOP - page.scroll.value) * density }.drawBehind {
+            drawGlide(glider, 28f, state.launcher.prism.accentColor(), press.value)
+        })
         page.page.sections.forEachIndexed { i, section ->
             if (section.header != null) key(section.header) {
                 TvText(section.header, HeaderStyle, Modifier.offset(44.dp, SidePanel.LIST_TOP.dp).line(page) { layout.headerTops[i] }, color = { TvColors.SecondaryLabel })
@@ -136,7 +147,21 @@ private fun Page(state: SettingsState, page: PageEntry) {
                 val at = index++
                 if (at in page.focus - REACH..page.focus + REACH) key(row.id) {
                     val focused = active && at == page.focus
-                    Row(state, row, focused, focused && state.pressed, Modifier.offset(MARGIN.dp, SidePanel.LIST_TOP.dp).line(page) { layout.rowTops[at] })
+                    Row(
+                        state, row, focused, { glider.cover(rect(at)) },
+                        Modifier.offset(MARGIN.dp, SidePanel.LIST_TOP.dp).line(page) { layout.rowTops[at] }.graphicsLayer {
+                            // Rows follow their page in, one a little after the other.
+                            val order = ((layout.rowTops.getOrElse(at) { 0f } - page.scroll.value) / SidePanel.ROW).coerceIn(0f, 9f)
+                            val late = 0.07f * order
+                            val whole = if (isRoot) state.entry.presence.value else page.shown.value
+                            val here = if (calm) 1f else ((whole - late) / (1f - late)).coerceIn(0f, 1.2f)
+                            translationX = (1f - here) * 120f * density
+                            scaleX = 0.9f + 0.1f * here
+                            scaleY = scaleX
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = here.coerceIn(0f, 1f)
+                        },
+                    )
                 }
             }
         }
@@ -155,13 +180,10 @@ private fun Modifier.line(page: PageEntry, top: () -> Float): Modifier = graphic
 }
 
 @Composable
-private fun Row(state: SettingsState, row: SettingsRow, focused: Boolean, pressed: Boolean, modifier: Modifier) {
+private fun Row(state: SettingsState, row: SettingsRow, focused: Boolean, shown: () -> Float, modifier: Modifier) {
     val launcher = state.launcher
-    val focus = remember { Moving(if (focused) 1f else 0f) }
-    val press = remember { Moving(0f) }
-    LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.focusIn() else Motion.focusOut()) }
-    LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
-    val shown = remember { { focus.value.coerceIn(0f, 1f) } }
+    val hop = remember { Moving(0f) }
+    LaunchedEffect(focused) { if (focused) hop.animateTo(0f, Motion.jelly(), initialVelocity = 2f) }
     val main = ColorProducer { if (row.destructive) TvColors.Red else lerp(TvColors.Label, TvColors.OnFocus, shown()) }
     val quiet = ColorProducer { lerp(TvColors.SecondaryLabel, TvColors.OnFocusSecondary, shown()) }
     val isSwitch = row.action is SettingsAction.Toggle
@@ -169,24 +191,19 @@ private fun Row(state: SettingsState, row: SettingsRow, focused: Boolean, presse
     if (isSwitch) LaunchedEffect(row.value) { on.animateTo(if (row.value == "On") 1f else 0f, Motion.reflow()) }
 
     Box(
-        modifier.size((SidePanel.WIDTH - 2 * MARGIN).dp, SidePanel.ROW.dp).graphicsLayer {
-            val s = 1f + 0.02f * focus.value - 0.02f * press.value
-            scaleX = s
-            scaleY = s
-        }.clearAndSetSemantics {
+        modifier.size((SidePanel.WIDTH - 2 * MARGIN).dp, SidePanel.ROW.dp).clearAndSetSemantics {
             contentDescription = listOfNotNull(row.title, row.value).joinToString(", ")
             selected = focused
         }
     ) {
-        Spacer(Modifier.matchParentSize().graphicsLayer {
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = shown()
-        }.drawBehind { drawRoundRect(TvColors.Focus, cornerRadius = CornerRadius(28.dp.toPx())) })
-        Spacer(Modifier.matchParentSize().focusRing(28.dp, launcher.prism::accentColor, shown))
         val art = row.art
         val app = (art as? Art.App)?.let { launcher.app(it.id) }
         val hasPicture = art is Art.Plate || app != null
-        if (hasPicture) Spacer(Modifier.offset(20.dp, (if (app != null) 21 else 16).dp).size((if (app != null) 78 else 54).dp, (if (app != null) 44 else 54).dp).drawBehind {
+        if (hasPicture) Spacer(Modifier.offset(20.dp, (if (app != null) 21 else 16).dp).size((if (app != null) 78 else 54).dp, (if (app != null) 44 else 54).dp).graphicsLayer {
+            val s = 1f + hop.value
+            scaleX = s
+            scaleY = s
+        }.drawBehind {
             if (app != null) drawTile(app.art.plate)
             else if (art is Art.Plate) {
                 drawCircle(Brush.verticalGradient(listOf(art.color.top, art.color.bottom)))

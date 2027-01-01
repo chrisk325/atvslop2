@@ -34,7 +34,6 @@ import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.TvLine
 import dev.orchard.launcher.design.TvType
 import dev.orchard.launcher.design.drawTile
-import dev.orchard.launcher.design.focusRing
 import dev.orchard.launcher.input.FocusHint
 import dev.orchard.launcher.ui.overlay.drawTileShadow
 import kotlin.math.PI
@@ -70,6 +69,12 @@ internal class StripTile(spec: StripSpec) {
 internal class StripState(private val scope: CoroutineScope, private val hint: FocusHint) {
     val tiles = mutableStateListOf<StripTile>()
     val lens = Moving(0f)
+
+    /** Follows [lens]; while the two are apart the ring spans both and the icons lean. */
+    private val trail = Moving(0f)
+
+    /** A swelling of the large icon on each step, which settles again. */
+    private val bloom = Moving(0f)
 
     /** 1 while the strip has focus: the ring around the large icon. */
     val hover = Moving(0f)
@@ -124,7 +129,14 @@ internal class StripState(private val scope: CoroutineScope, private val hint: F
 
     private fun follow(snap: Boolean) {
         val to = focused?.slot ?: return
-        if (snap) lens.snapTo(to) else if (lens.targetValue != to) lens.moveTo(to, Motion.glide(), scope)
+        if (snap) {
+            lens.snapTo(to)
+            trail.snapTo(to)
+        } else if (lens.targetValue != to) {
+            lens.moveTo(to, Motion.lead(), scope)
+            trail.moveTo(to, Motion.trail(), scope)
+            bloom.moveTo(0f, Motion.jelly(), scope, initialVelocity = 0.7f)
+        }
     }
 
     fun hover(on: Boolean) {
@@ -158,7 +170,22 @@ internal class StripState(private val scope: CoroutineScope, private val hint: F
     }
 
     fun centre(slot: Float): Float = PrismMetrics.EDGE - LEAD + along(slot) - shift()
-    fun width(slot: Float): Float = PrismMetrics.STRIP_ICON * (1f + swell(slot - lens.value))
+    fun width(slot: Float): Float = PrismMetrics.STRIP_ICON * (1f + swell(slot - lens.value)) * (1f + bloom.value * light(slot))
+
+    /** How far icons lean into the direction of travel, in degrees. */
+    fun lean(slot: Float): Float = ((lens.value - trail.value) * 15f).coerceIn(-11f, 11f) * light(slot)
+
+    /** The ring, from where its back still is to where its front is already. */
+    fun ring(press: Float): Rect {
+        fun edges(at: Float): Pair<Float, Float> = (centre(at) to width(at) * (1f - 0.07f * press) / 2f).let { (c, half) -> c - half to c + half }
+        val (l1, r1) = edges(lens.value)
+        // Never far behind: a ring that has left its icon looks lost.
+        val (l2, r2) = edges(lens.value + (trail.value - lens.value).coerceIn(-0.16f, 0.16f))
+        val height = width(lens.value) * (1f - 0.07f * press) / IconShape.Plate.aspect
+        val top = PrismMetrics.STRIP_TOP + width(lens.value) * 0.02f * press
+        return Rect(minOf(l1, l2), top, maxOf(r1, r2), top + height)
+    }
+    val pressed: Float get() = tiles.firstOrNull { it.key == focused?.key }?.press?.value ?: 0f
 
     /** How much of the focus an icon has, 0..1. It hands over from one to the next as the lens passes. */
     fun light(slot: Float): Float = (1f - abs(slot - lens.value) * 1.8f).coerceIn(0f, 1f)
@@ -182,6 +209,8 @@ internal class StripState(private val scope: CoroutineScope, private val hint: F
     }
 }
 
+private val StripRest = Size(PrismMetrics.STRIP_FOCUSED, PrismMetrics.STRIP_FOCUSED / IconShape.Plate.aspect)
+
 /** Icons are laid out at this size and only ever scaled. */
 private const val FACE = 320f
 private const val FACE_HEIGHT = 180f
@@ -197,7 +226,16 @@ internal fun PrismStrip(prism: PrismState) {
             translationY = -prism.scroll.value * 0.8f * density
             translationX = (strip.nudge.value + (1f - strip.arrival.value) * 160f) * density
         }
-    ) { strip.tiles.forEach { tile -> key(tile) { StripIcon(prism, tile) } } }
+    ) {
+        strip.tiles.forEach { tile -> key(tile) { StripIcon(prism, tile) } }
+        Spacer(Modifier.fillMaxSize().graphicsLayer {
+            compositingStrategy = CompositingStrategy.ModulateAlpha
+            alpha = strip.hover.value.coerceIn(0f, 1f)
+        }.drawBehind {
+            val r = strip.ring(strip.pressed)
+            drawRing(Offset(r.left * density, r.top * density), Size(r.width * density, r.height * density), StripRest * density, r.height * IconShape.Plate.corner * density, prism.accentColor(), 1f)
+        })
+    }
 }
 
 @Composable
@@ -215,8 +253,10 @@ private fun StripIcon(prism: PrismState, tile: StripTile) {
                 scaleY = s
                 translationX = (strip.centre(slot) - FACE / 2f) * density
                 translationY = (PrismMetrics.STRIP_TOP + strip.width(slot) * 0.02f * tile.press.value) * density
+                cameraDistance = 16f
+                rotationY = strip.lean(slot)
                 compositingStrategy = CompositingStrategy.ModulateAlpha
-                alpha = tile.presence.value.coerceIn(0f, 1f) * (0.86f + 0.14f * strip.light(slot))
+                alpha = tile.presence.value.coerceIn(0f, 1f) * (0.8f + 0.2f * strip.light(slot))
             }
             .semantics { contentDescription = spec.label }
     ) {
@@ -229,7 +269,6 @@ private fun StripIcon(prism: PrismState, tile: StripTile) {
         Spacer(Modifier.matchParentSize().graphicsLayer {}.drawBehind {
             if (spec.kind == StripSpec.Kind.AllApps) drawLibrary(corner.dp.toPx()) else spec.image?.let { drawTile(it) }
         })
-        Spacer(Modifier.matchParentSize().focusRing(corner.dp, prism::accentColor) { strip.light(tile.slot.value) * strip.hover.value.coerceIn(0f, 1f) })
     }
     // The name stands to the right of the large icon, below its small neighbours.
     Box(Modifier.graphicsLayer {
@@ -237,7 +276,11 @@ private fun StripIcon(prism: PrismState, tile: StripTile) {
         val here = ((strip.light(slot) - 0.45f) / 0.55f).coerceIn(0f, 1f) * tile.presence.value.coerceIn(0f, 1f)
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = here
-        translationX = (strip.centre(slot) + strip.width(slot) / 2f + 24f - (1f - here) * 30f) * density
+        val s = 0.86f + 0.14f * here
+        scaleX = s
+        scaleY = s
+        transformOrigin = TransformOrigin(0f, 0.5f)
+        translationX = (strip.centre(slot) + strip.width(slot) / 2f + 26f - (1f - here) * 46f) * density
         translationY = (PrismMetrics.STRIP_TOP + PrismMetrics.STRIP_ICON / IconShape.Plate.aspect + 12f) * density
     }) { TvLine(spec.label, NameStyle, 700f) }
 }
@@ -253,4 +296,4 @@ private fun DrawScope.drawLibrary(corner: Float) {
     )
 }
 
-private val NameStyle = TvType.Callout.copy(fontWeight = FontWeight.SemiBold)
+private val NameStyle = TvType.Headline.copy(fontWeight = FontWeight.SemiBold)

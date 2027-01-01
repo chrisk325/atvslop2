@@ -11,9 +11,9 @@ internal object PrismMetrics {
     const val BAR_HEIGHT = 72f
 
     /** The strip of apps: how wide they are, and the one with focus. All hang from the same line. */
-    const val STRIP_TOP = 136f
-    const val STRIP_ICON = 148f
-    const val STRIP_FOCUSED = 236f
+    const val STRIP_TOP = 130f
+    const val STRIP_ICON = 200f
+    const val STRIP_FOCUSED = 336f
 
     /** How much a focused icon grows on the page with all apps and in folders. */
     const val ICON_SCALE = 1.1f

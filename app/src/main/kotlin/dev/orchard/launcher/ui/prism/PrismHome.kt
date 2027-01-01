@@ -30,6 +30,9 @@ fun PrismHome(launcher: LauncherState) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val away = prism.sheet.value
         translationX = -PAGE * away * density
+        val s = 1f - 0.1f * away
+        scaleX = s
+        scaleY = s
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = 1f - ramp(away, 0f, 0.6f)
     }) {
@@ -54,6 +57,9 @@ private fun Sheet(launcher: LauncherState) {
     Box(Modifier.fillMaxSize().graphicsLayer {
         val here = prism.sheet.value
         translationX = (1f - here) * PAGE * density
+        val s = 0.88f + 0.12f * here
+        scaleX = s
+        scaleY = s
         compositingStrategy = CompositingStrategy.ModulateAlpha
         alpha = ramp(here, 0.3f, 0.9f)
     }) {

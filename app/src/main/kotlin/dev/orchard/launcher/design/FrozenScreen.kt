@@ -53,9 +53,14 @@ class FrozenScreen(private val fallback: GlassSource) : GlassSource {
     /** How far the photo has dissolved in, on top of the overlay's own progress. */
     val reveal = Moving(0f)
 
-    suspend fun capture(grabber: ScreenGrabber, blurOn: kotlin.coroutines.CoroutineContext = Dispatchers.Default) {
+    suspend fun capture(
+        grabber: ScreenGrabber,
+        /** Half as blurred, so that what lies behind a panel can still be made out. */
+        light: Boolean = false,
+        blurOn: kotlin.coroutines.CoroutineContext = Dispatchers.Default,
+    ) {
         val shot = grabber.grab(Blur.WIDTH * 2, Blur.HEIGHT * 2) ?: return
-        val blurred = withContext(blurOn) { Blur.bake(shot, radius = 7, saturation = 1.25f) }
+        val blurred = withContext(blurOn) { if (light) Blur.bake(shot, radius = 6, saturation = 1.2f, detail = 2) else Blur.bake(shot, radius = 7, saturation = 1.25f) }
         shot.recycle()
         image = blurred.asPlainImage()
         reveal.animateTo(1f, Motion.fade(200))

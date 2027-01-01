@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +29,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -48,7 +50,6 @@ import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
-import dev.orchard.launcher.design.focusRing
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
@@ -138,6 +139,9 @@ class PrismPanelState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
         private set
     val network: NetworkState = system.networkState()
     private var cleaning = false
+
+    /** The highlight that flows from one to the next. */
+    internal val glider = Glider()
 
     /** In points. */
     internal val origin: Rect? = launcher.prism.run { bar.rectOf(BarItem.Control)?.takeIf { !sheetOpen }?.times(1f / density) }
@@ -279,6 +283,17 @@ fun PrismPanel(state: PrismPanelState) {
                     alpha = ramp(p, 0.3f, 0.85f)
                 }
             ) {
+                val scope = rememberCoroutineScope()
+                LaunchedEffect(state.focus) { state.glider.moveTo(PanelLayout.of(state.focus), scope, calm) }
+                val press = remember { Moving(0f) }
+                val down = state.pressed != null
+                LaunchedEffect(down) { press.animateTo(if (down) 1f else 0f, if (down) Motion.press() else Motion.release()) }
+                PanelTile.entries.forEach { tile -> if (tile !in Buttons || playing != null) Plate(state, tile) }
+                MediaPlate()
+                Spacer(Modifier.matchParentSize().graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = ramp(presence.value, 0.55f, 1f)
+                }.drawBehind { drawGlide(state.glider, radiusOf(state.focus), launcher.prism.accentColor(), press.value) })
                 ClockCard(state)
                 MemoryCard(state)
                 MediaCard(state, playing)
@@ -289,7 +304,7 @@ fun PrismPanel(state: PrismPanelState) {
     }
 }
 
-internal val PanelTint = Color(0x9915161C)
+internal val PanelTint = Color(0x8015161C)
 private val CardFill = Color(0x1AFFFFFF)
 
 @Composable
@@ -312,39 +327,54 @@ private fun ClockCard(state: PrismPanelState) {
     }
 }
 
-/** What all tiles share: see-through at rest, white with a ring of light with focus, and a dip when pressed. */
+private val Buttons = setOf(PanelTile.Previous, PanelTile.PlayPause, PanelTile.Next)
+private fun radiusOf(tile: PanelTile) = if (tile in Buttons) 36f else 34f
+
+/** 0..1: tiles fall into place one after another, from the corner the panel grows out of. */
+private fun PrismPanelState.arrival(place: Rect): Float {
+    val late = ((PanelLayout.WIDTH - place.center.x) + place.center.y) / (PanelLayout.WIDTH + PanelLayout.HEIGHT) * 0.5f
+    return ((entry.presence.value - late) / (1f - late)).coerceAtLeast(0f)
+}
+
+private fun GraphicsLayerScope.arriving(here: Float) {
+    val s = 0.7f + 0.3f * here
+    scaleX = s
+    scaleY = s
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+    alpha = here.coerceIn(0f, 1f)
+}
+
+/** What a tile stands on while it does not have the focus. */
 @Composable
-private fun Surface(
-    state: PrismPanelState, tile: PanelTile, description: String, radius: Float, resting: Color = CardFill, grow: Float = 0.05f,
-    content: @Composable BoxScope.(focus: () -> Float) -> Unit,
-) {
+private fun Plate(state: PrismPanelState, tile: PanelTile) {
+    if (tile in Buttons) return
+    val place = PanelLayout.of(tile)
+    Spacer(Modifier.at(place).graphicsLayer { arriving(state.arrival(place)) }.drawBehind { drawRoundRect(CardFill, cornerRadius = CornerRadius(34.dp.toPx())) })
+}
+
+@Composable
+private fun MediaPlate() = Spacer(Modifier.at(PanelLayout.media).drawBehind { drawRoundRect(CardFill, cornerRadius = CornerRadius(34.dp.toPx())) })
+
+/** What stands on a tile. Its text turns dark as the highlight passes below it. */
+@Composable
+private fun Surface(state: PrismPanelState, tile: PanelTile, description: String, content: @Composable BoxScope.(focus: () -> Float) -> Unit) {
     val focused = state.focus == tile
     val pressed = state.pressed == tile
-    val focus = remember { Moving(if (focused) 1f else 0f) }
     val press = remember { Moving(0f) }
-    LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.pop() else Motion.focusOut()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
-    val shown = remember { { focus.value.coerceIn(0f, 1f) } }
     val place = PanelLayout.of(tile)
+    val shown = remember { { state.glider.cover(place) } }
     Box(
         Modifier.at(place).graphicsLayer {
-            // Tiles fall into place one after another, from the corner the panel grows out of.
-            val late = ((PanelLayout.WIDTH - place.center.x) + place.center.y) / (PanelLayout.WIDTH + PanelLayout.HEIGHT) * 0.5f
-            val here = ((state.entry.presence.value - late) / (1f - late)).coerceAtLeast(0f)
-            val s = (1f + grow * focus.value) * (1f - 0.08f * press.value) * (0.7f + 0.3f * here)
-            scaleX = s
-            scaleY = s
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = here.coerceIn(0f, 1f)
+            arriving(state.arrival(place))
+            val s = 1f - 0.07f * press.value
+            scaleX *= s
+            scaleY *= s
         }.semantics(mergeDescendants = true) {
             contentDescription = description
             selected = focused
         }
-    ) {
-        Spacer(Modifier.matchParentSize().drawBehind { drawRoundRect(lerp(resting, TvColors.Focus, shown()), cornerRadius = CornerRadius(radius.dp.toPx())) })
-        Spacer(Modifier.matchParentSize().focusRing(radius.dp, state.launcher.prism::accentColor, shown))
-        content(shown)
-    }
+    ) { content(shown) }
 }
 
 private fun on(focus: () -> Float, resting: Color = TvColors.Label, focused: Color = TvColors.OnFocus) = ColorProducer { lerp(resting, focused, focus()) }
@@ -374,9 +404,16 @@ private fun Tiles(state: PrismPanelState) {
 
 @Composable
 private fun Tile(state: PrismPanelState, tile: PanelTile, glyph: Glyph, label: String, color: Color?) {
-    Surface(state, tile, label, radius = 34f) { focus ->
+    val hop = remember { Moving(0f) }
+    val focused = state.focus == tile
+    LaunchedEffect(focused) { if (focused) hop.animateTo(0f, Motion.jelly(), initialVelocity = 2.4f) }
+    Surface(state, tile, label) { focus ->
         Box(
-            Modifier.offset(18.dp, 16.dp).size(60.dp).drawBehind { drawCircle(color ?: lerp(Color(0x29FFFFFF), Color(0xFF3A3A42), focus())) },
+            Modifier.offset(18.dp, 16.dp).size(60.dp).graphicsLayer {
+                val s = 1f + hop.value
+                scaleX = s
+                scaleY = s
+            }.drawBehind { drawCircle(color ?: lerp(Color(0x29FFFFFF), Color(0xFF3A3A42), focus())) },
             contentAlignment = Alignment.Center,
         ) { GlyphIcon(glyph, 34.dp) }
         TvText(label, TileStyle, Modifier.align(Alignment.BottomStart).offset(20.dp, (-14).dp).width(150.dp), color = on(focus))
@@ -389,7 +426,7 @@ private fun VolumeCard(state: PrismPanelState) {
     val level = remember { Moving(volume ?: 0f) }
     LaunchedEffect(volume) { level.animateTo(volume ?: 0f, Motion.reflow()) }
     val accent = state.launcher.prism::accentColor
-    Surface(state, PanelTile.Volume, "Volume", radius = 34f, grow = 0.02f) { focus ->
+    Surface(state, PanelTile.Volume, "Volume") { focus ->
         // The card itself is the slider, as on a phone.
         Spacer(Modifier.matchParentSize().drawBehind {
             val round = CornerRadius(34.dp.toPx())
@@ -412,7 +449,7 @@ private fun MemoryCard(state: PrismPanelState) {
     val memory = state.memory
     val used = remember { Moving(0f) }
     LaunchedEffect(memory) { if (memory != null && memory.second > 0) used.animateTo(memory.first / memory.second.toFloat(), Motion.scroll()) }
-    Surface(state, PanelTile.Memory, "Free Up Memory", radius = 34f) { focus ->
+    Surface(state, PanelTile.Memory, "Free Up Memory") { focus ->
         Spacer(Modifier.offset(20.dp, 20.dp).size(72.dp).drawBehind {
             val line = 9.dp.toPx()
             val arc = Size(size.width - line, size.height - line)
@@ -437,7 +474,7 @@ private fun MemoryCard(state: PrismPanelState) {
 private fun MediaCard(state: PrismPanelState, playing: NowPlaying?) {
     val place = PanelLayout.media
     val picture = remember(playing?.artwork) { playing?.artwork?.let(::RoundedImage) }
-    Box(Modifier.at(place).drawBehind { drawRoundRect(CardFill, cornerRadius = CornerRadius(34.dp.toPx())) }) {
+    Box(Modifier.at(place)) {
         if (playing == null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
                 GlyphIcon(Glyphs.Play, 40.dp, color = { TvColors.TertiaryLabel })
@@ -461,7 +498,7 @@ private fun MediaCard(state: PrismPanelState, playing: NowPlaying?) {
 
 @Composable
 private fun MediaButton(state: PrismPanelState, tile: PanelTile, glyph: Glyph, label: String) {
-    Surface(state, tile, label, radius = 36f, resting = Color.Transparent, grow = 0.08f) { focus ->
+    Surface(state, tile, label) { focus ->
         GlyphIcon(glyph, 36.dp, Modifier.align(Alignment.Center), color = on(focus))
     }
 }

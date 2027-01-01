@@ -37,13 +37,16 @@ internal fun PrismBackdrop(prism: PrismState) {
             }
         }
         if (veil > 0f) {
-            Backcloth.dim()
-            prism.stage.layers.fastForEach { with(Backcloth) { draw(it.art.blurred, it.alpha.value * veil) } }
+            Backcloth.dim(PAGE_LIGHT)
+            prism.stage.layers.fastForEach { with(Backcloth) { draw(it.art.light, it.alpha.value * veil) } }
         }
     })
 }
 
 private const val DRIFT = 0.05f
+
+/** How much of the wallpaper's light is left behind the page of apps. */
+private const val PAGE_LIGHT = 0.86f
 
 /** What Prism's glass sees. It only changes when the background does, so glass is not drawn again for anything else. */
 @Stable

@@ -88,7 +88,8 @@ fun LauncherRoot(launcher: LauncherState, grabber: ScreenGrabber, glassTier: Gla
                     val cover = launcher.overlays.firstOrNull()
                     val covered = cover?.presence?.value ?: 0f
                     // Comes a little closer, so its edges never show. Under a menu it holds still: the held icon lies on its own tile.
-                    val approach = if (cover?.backdrop == OverlayBackdrop.Dim || cover?.overlay is Overlay.ContextMenu) 0f else 0.05f
+                    val approach = if (cover?.prism == true && cover.backdrop == OverlayBackdrop.Dim && cover.overlay !is Overlay.ContextMenu && cover.overlay !is Overlay.Folder) 0.035f
+                    else if (cover?.backdrop == OverlayBackdrop.Dim || cover?.overlay is Overlay.ContextMenu) 0f else 0.05f
                     val s = 1f + approach * covered + 0.14f * zoom
                     scaleX = s
                     scaleY = s
@@ -116,7 +117,7 @@ private fun OverlayEntry.hidesBelow(): Boolean = when (backdrop) {
 @Composable
 private fun OverlayLayer(launcher: LauncherState, entry: OverlayEntry, grabber: ScreenGrabber) {
     LaunchedEffect(entry) {
-        if (entry.backdrop != OverlayBackdrop.Opaque) launch { entry.frozen.capture(grabber) }
+        if (entry.backdrop != OverlayBackdrop.Opaque) launch { entry.frozen.capture(grabber, light = entry.prism) }
     }
     LaunchedEffect(entry.closing) {
         val slow = entry.overlay == Overlay.Screensaver || entry.overlay == Overlay.Optimize

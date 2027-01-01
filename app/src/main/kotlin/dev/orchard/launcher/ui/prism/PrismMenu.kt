@@ -14,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -24,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorProducer
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -42,7 +44,6 @@ import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
-import dev.orchard.launcher.design.focusRing
 import dev.orchard.launcher.design.glass
 import dev.orchard.launcher.model.folder
 import dev.orchard.launcher.ui.overlay.ContextMenuState
@@ -135,11 +136,41 @@ internal fun PrismMenu(state: ContextMenuState) {
             (stack.pages + listOfNotNull(stack.leaving)).forEachIndexed { level, page ->
                 key(page) {
                     val size = MenuGrid.size(page)
-                    Box(Modifier.requiredSize(size.width.dp, size.height.dp).align(Alignment.TopStart).graphicsLayer { pushed(level - depth.value, size.width) }) {
+                    Box(Modifier.requiredSize(size.width.dp, size.height.dp).align(Alignment.TopStart).graphicsLayer {
+                        val off = level - depth.value
+                        pushed(off, size.width)
+                        // The new page grows out of the old one, which steps back.
+                        val s = if (off > 0f) 1f - 0.16f * off else 1f + 0.08f * off
+                        scaleX = s
+                        scaleY = s
+                    }) {
+                        val glider = remember { Glider() }
+                        val scope = rememberCoroutineScope()
+                        val at = if (page === stack.page) stack.index else stack.indexIn(page)
+                        LaunchedEffect(at) { glider.moveTo(MenuGrid.cell(page, at), scope, calm) }
+                        val press = remember { Moving(0f) }
+                        val down = page === stack.page && stack.pressed
+                        LaunchedEffect(down) { press.animateTo(if (down) 1f else 0f, if (down) Motion.press() else Motion.release()) }
+
+                        /** Tiles come in one after another: as the menu opens, or as their page slides in. */
+                        fun arrival(index: Int): Float {
+                            if (calm) return 1f
+                            val p = if (level == 0) presence.value else 1f - (level - depth.value).coerceIn(0f, 1f)
+                            val late = 0.08f + 0.055f * index.coerceAtMost(9)
+                            return ((p - late) / (1f - late)).coerceAtLeast(0f)
+                        }
                         Heading(state, page)
+                        page.items.forEachIndexed { i, _ ->
+                            val place = MenuGrid.cell(page, i)
+                            Spacer(Modifier.offset(place.left.dp, place.top.dp).size(place.width.dp, place.height.dp).graphicsLayer { arriving(arrival(i)) }.drawBehind {
+                                drawRoundRect(Color(0x1AFFFFFF), cornerRadius = CornerRadius(TILE_RADIUS.dp.toPx()))
+                            })
+                        }
+                        Spacer(Modifier.matchParentSize().graphicsLayer { arriving(arrival(at)) }.drawBehind {
+                            drawGlide(glider, TILE_RADIUS, state.launcher.prism.accentColor(), press.value)
+                        })
                         page.items.forEachIndexed { i, item ->
-                            val current = page === stack.page
-                            ActionTile(state, item, MenuGrid.cell(page, i), i, focused = i == if (current) stack.index else stack.indexIn(page), pressed = current && stack.pressed, cascades = level == 0 && !calm)
+                            ActionTile(item, MenuGrid.cell(page, i), glider, focused = i == at, press = { press.value }) { arrival(i) }
                         }
                     }
                 }
@@ -180,36 +211,46 @@ private fun Heading(state: ContextMenuState, page: MenuPage) {
     )
 }
 
+/** Grows and fades into place. */
+private fun GraphicsLayerScope.arriving(here: Float) {
+    val s = 0.55f + 0.45f * here
+    scaleX = s
+    scaleY = s
+    translationY = (1f - here) * 26f * density
+    compositingStrategy = CompositingStrategy.ModulateAlpha
+    alpha = here.coerceIn(0f, 1f)
+}
+
+/** What stands on a tile. The plate below it and the highlight that flows over the plates are drawn by the page. */
 @Composable
-private fun ActionTile(state: ContextMenuState, item: MenuItem, place: Rect, index: Int, focused: Boolean, pressed: Boolean, cascades: Boolean) {
-    val focus = remember { Moving(if (focused) 1f else 0f) }
-    val press = remember { Moving(0f) }
-    LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.pop() else Motion.focusOut()) }
-    LaunchedEffect(pressed && focused) { press.animateTo(if (pressed && focused) 1f else 0f, if (pressed && focused) Motion.press() else Motion.release()) }
-    val shown = remember { { focus.value.coerceIn(0f, 1f) } }
+private fun ActionTile(item: MenuItem, place: Rect, glider: Glider, focused: Boolean, press: () -> Float, arrival: () -> Float) {
+    val shown = remember(place) { { glider.cover(place) } }
+    // The symbol hops when its tile is chosen.
+    val hop = remember { Moving(0f) }
+    LaunchedEffect(focused) { if (focused) hop.animateTo(0f, Motion.jelly(), initialVelocity = 2.6f) }
     Box(
         Modifier.offset(place.left.dp, place.top.dp).size(place.width.dp, place.height.dp).graphicsLayer {
-            val late = if (cascades) 0.1f + 0.06f * index else 0f
-            val here = if (cascades) ((state.entry.presence.value - late) / (1f - late)).coerceAtLeast(0f) else 1f
-            val s = (1f + 0.05f * focus.value) * (1f - 0.08f * press.value) * (0.6f + 0.4f * here)
-            scaleX = s
-            scaleY = s
-            compositingStrategy = CompositingStrategy.ModulateAlpha
-            alpha = here.coerceIn(0f, 1f)
+            arriving(arrival())
+            val s = 1f - 0.06f * press() * (if (focused) 1f else 0f)
+            scaleX *= s
+            scaleY *= s
         }.semantics(mergeDescendants = true) {
             contentDescription = item.label
             selected = focused
         }
     ) {
-        Spacer(Modifier.matchParentSize().drawBehind { drawRoundRect(lerp(Color(0x1AFFFFFF), TvColors.Focus, shown()), cornerRadius = CornerRadius(30.dp.toPx())) })
-        Spacer(Modifier.matchParentSize().focusRing(30.dp, state.launcher.prism::accentColor, shown))
         val glyph = item.glyph ?: if (item.checked) Glyphs.Check else Glyphs.Add
         Box(
-            Modifier.offset(16.dp, 14.dp).size(54.dp).drawBehind { drawCircle(if (item.checked) TvColors.Blue else if (item.destructive) TvColors.Red else colorOf(glyph) ?: lerp(Color(0x29FFFFFF), Color(0xFF3A3A42), shown())) },
+            Modifier.offset(16.dp, 14.dp).size(54.dp).graphicsLayer {
+                val s = 1f + hop.value
+                scaleX = s
+                scaleY = s
+            }.drawBehind { drawCircle(if (item.checked) TvColors.Blue else if (item.destructive) TvColors.Red else colorOf(glyph) ?: lerp(Color(0x29FFFFFF), Color(0xFF3A3A42), shown())) },
             contentAlignment = Alignment.Center,
         ) { GlyphIcon(glyph, 30.dp) }
         if (item.submenu != null) GlyphIcon(
-            Glyphs.ChevronRight, 24.dp, Modifier.align(Alignment.TopEnd).offset((-16).dp, 29.dp), color = ColorProducer { lerp(TvColors.SecondaryLabel, TvColors.OnFocusSecondary, shown()) },
+            Glyphs.ChevronRight, 24.dp, Modifier.align(Alignment.TopEnd).offset((-16).dp, 29.dp).graphicsLayer { translationX = shown() * 5f * density },
+            color = ColorProducer { lerp(TvColors.SecondaryLabel, TvColors.OnFocusSecondary, shown()) },
         )
         TvText(
             item.label, LabelStyle, Modifier.align(Alignment.BottomStart).offset(18.dp, (-13).dp).width((place.width - 30f).dp),
@@ -217,6 +258,8 @@ private fun ActionTile(state: ContextMenuState, item: MenuItem, place: Rect, ind
         )
     }
 }
+
+private const val TILE_RADIUS = 30f
 
 /** The actions people look for have a colour of their own. */
 private fun colorOf(glyph: Glyph): Color? = when (glyph) {

@@ -297,7 +297,11 @@ fun FocusTile(
 internal fun Modifier.focusRing(corner: Dp, color: () -> Color, shown: () -> Float): Modifier = this
     .graphicsLayer {
         compositingStrategy = CompositingStrategy.ModulateAlpha
-        alpha = shown()
+        val here = shown()
+        alpha = here
+        // Closes in from a little outside.
+        scaleX = 1f + 24.dp.toPx() * (1f - here) / size.width.coerceAtLeast(1f)
+        scaleY = 1f + 24.dp.toPx() * (1f - here) / size.height.coerceAtLeast(1f)
     }
     .drawBehind {
         val glow = TileBaker.glow(size.width.toInt(), size.height.toInt(), corner.toPx())

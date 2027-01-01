@@ -162,7 +162,8 @@ class CoilArtworkLoader(
         val sharp = wallpaper(id)
         return shared<SceneArt>(key) {
             soft[key] ?: Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).toGpu().let { picture ->
-                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred)
+                val light = if (blur >= Blur.LIGHT) picture else Blur.backdrop(sharp.sharp.asAndroidBitmap(), Blur.LIGHT).toGpu()
+                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred, light = light)
             }.also { soft.put(key, it) }
         } ?: sharp
     }

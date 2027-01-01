@@ -75,6 +75,8 @@ class SceneArt(
     val accent: Color,
     /** What takes the place of [sharp] when the grid scrolls in. */
     val behindApps: ImageBitmap = blurred,
+    /** Only a little out of focus: enough for icons to stand out, and the picture is still there. For Prism's page of apps. */
+    val light: ImageBitmap = blurred,
 )
 
 @Immutable
