@@ -1,7 +1,5 @@
 package dev.orchard.launcher.ui.overlay
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -49,6 +47,8 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.GlassTint
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
+import dev.orchard.launcher.design.MovingRect
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
 import dev.orchard.launcher.design.TvType
@@ -246,9 +246,9 @@ fun ControlCenter(state: ControlCenterState) {
     val x = Canvas.width - ControlLayout.WIDTH - TOP_MARGIN
     val height = menu?.page?.height ?: if (playing != null) ControlLayout.heightWithMedia else ControlLayout.HEIGHT
     val target = Rect(Offset(x, TOP_MARGIN), Size(ControlLayout.WIDTH, height))
-    val pane = remember { Animatable(target, Rect.VectorConverter) }
+    val pane = remember { MovingRect(target) }
     LaunchedEffect(target) { pane.animateTo(target, Motion.reflow()) }
-    val depth = remember { Animatable(0f) }
+    val depth = remember { Moving(0f) }
     LaunchedEffect(menu != null) { depth.animateTo(if (menu != null) 1f else 0f, Motion.reflow()) }
 
     Box(Modifier.fillMaxSize()) {
@@ -333,8 +333,8 @@ private fun ControlSurface(
 ) {
     val focused = state.focus == control && state.timerMenu == null
     val pressed = state.pressed == control
-    val focus = remember { Animatable(if (focused) 1f else 0f) }
-    val press = remember { Animatable(0f) }
+    val focus = remember { Moving(if (focused) 1f else 0f) }
+    val press = remember { Moving(0f) }
     LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.focusIn() else Motion.focusOut()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
     val shown = remember { { focus.value.coerceIn(0f, 1f) } }
@@ -386,7 +386,7 @@ private fun RoundButton(state: ControlCenterState, control: Control, glyph: Glyp
 
 @Composable
 private fun MemoryTile(state: ControlCenterState) {
-    val used = remember { Animatable(0f) }
+    val used = remember { Moving(0f) }
     val memory = state.memory
     LaunchedEffect(memory) { if (memory != null) used.animateTo(memory.first / memory.second.toFloat(), Motion.scroll()) }
     ControlSurface(state, Control.Memory, "Free Up Memory", radius = 34f, grow = 0.03f) { focus ->

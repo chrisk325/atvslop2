@@ -7,6 +7,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
+import dev.orchard.launcher.model.BlurAmount
 import kotlin.math.pow
 
 /**
@@ -18,43 +19,58 @@ object Blur {
     const val WIDTH = 240
     const val HEIGHT = 135
 
-    /** Blurs a copy of [src]. [radius] is in pixels of the small image: 1 px is 8 tvOS points. */
-    fun bake(src: Bitmap, radius: Int = 9, saturation: Float = 1.35f): Bitmap {
+    /**
+     * Blurs a copy of [src]. [radius] is in pixels of the small image: 1 px is 8 tvOS points. A slight blur needs an
+     * image [detail] times as large, or the stretch shows.
+     */
+    fun bake(src: Bitmap, radius: Int = 9, saturation: Float = 1.35f, detail: Int = 1): Bitmap {
+        val w = WIDTH * detail
+        val h = HEIGHT * detail
         val soft = if (src.config == Bitmap.Config.HARDWARE) src.copy(Bitmap.Config.ARGB_8888, false) else src
-        val out = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         if (saturation != 1f) paint.colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(saturation) })
         // Halve repeatedly first: one big bilinear step would skip most source pixels and shimmer.
         var step = soft
-        while (step.width / 2 >= WIDTH * 2) {
+        while (step.width / 2 >= w * 2) {
             val half = Bitmap.createScaledBitmap(step, step.width / 2, step.height / 2, true)
             if (step !== soft) step.recycle()
             step = half
         }
-        Canvas(out).drawBitmap(step, null, Rect(0, 0, WIDTH, HEIGHT), paint)
+        Canvas(out).drawBitmap(step, null, Rect(0, 0, w, h), paint)
         if (step !== soft) step.recycle()
         if (soft !== src) soft.recycle()
 
-        val a = IntArray(WIDTH * HEIGHT)
-        val b = IntArray(WIDTH * HEIGHT)
-        out.getPixels(a, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        val a = IntArray(w * h)
+        val b = IntArray(w * h)
+        out.getPixels(a, 0, w, 0, 0, w, h)
         // Three box passes are visually indistinguishable from a Gaussian.
         repeat(3) {
-            boxPass(a, b, WIDTH, HEIGHT, radius)
-            boxPass(b, a, HEIGHT, WIDTH, radius)
+            boxPass(a, b, w, h, radius)
+            boxPass(b, a, h, w, radius)
         }
-        out.setPixels(a, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
+        out.setPixels(a, 0, w, 0, 0, w, h)
+        // Lets the GPU skip blending, and whatever lies below.
+        out.setHasAlpha(false)
         return out
     }
 
     /**
-     * A wallpaper out of focus for an app's logo to stand on: soft enough to rest behind it, clear enough to tell which
-     * wallpaper it is, and never so bright that a white logo is lost.
+     * A wallpaper for titles and an app's logo to stand on: as soft as [blur] asks for (see [BlurAmount]), and never so bright that a white
+     * logo is lost.
      */
-    fun backdrop(wallpaper: Bitmap): Bitmap {
-        val out = bake(wallpaper, radius = 3, saturation = 1.15f)
-        val behind = IntArray(WIDTH / 2 * (HEIGHT / 3))
-        out.getPixels(behind, 0, WIDTH / 2, WIDTH / 4, HEIGHT / 6, WIDTH / 2, HEIGHT / 3)
+    fun backdrop(wallpaper: Bitmap, blur: Int): Bitmap {
+        val steps = blur / BlurAmount.STEP
+        val saturation = 1.07f + 0.0036f * blur
+        // Every step adds 14 points to the blur's width; the slighter it is, the larger the image has to stay.
+        val out = when {
+            blur <= 0 -> wallpaper.copy(Bitmap.Config.ARGB_8888, true)
+            steps <= 1 -> bake(wallpaper, radius = 3, saturation = saturation, detail = 4)
+            steps <= 3 -> bake(wallpaper, radius = steps * 2 - 1, saturation = saturation, detail = 2)
+            else -> bake(wallpaper, radius = steps - 1, saturation = saturation)
+        }
+        val behind = IntArray(out.width / 2 * (out.height / 3))
+        out.getPixels(behind, 0, out.width / 2, out.width / 4, out.height / 6, out.width / 2, out.height / 3)
         val light = behind.sumOf { Color.luminance(it).toDouble() } / behind.size
         // Black over a picture dims it in gamma space; luminance is linear.
         if (light > BRIGHTEST) Canvas(out).drawColor(Color.argb(((1 - (BRIGHTEST / light).pow(1 / 2.2)) * 255).toInt(), 0, 0, 0))

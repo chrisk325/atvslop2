@@ -1,28 +1,22 @@
 package dev.orchard.launcher.ui.shelf
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Shader
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.util.fastForEach
 import dev.orchard.launcher.LauncherState
-import dev.orchard.launcher.design.Blur
 import dev.orchard.launcher.design.GlassSource
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.canvasSize
@@ -33,115 +27,121 @@ fun ShelfBackground(launcher: LauncherState) {
     val stage = launcher.shelf.stage
     // Its own layer, so a dissolve re-records these few quads and nothing else on Home.
     Spacer(Modifier.fillMaxSize().graphicsLayer {}.drawBehind {
-        val depth = launcher.home.depth.coerceIn(0f, 1f)
-        if (depth < 1f) {
+        val veil = launcher.home.veil
+        if (veil < 1f) {
+            Backcloth.shade(launcher.shelf.titlesShade.value, launcher.home.immersion.value)
             stage.layers.fastForEach { layer ->
-                scale(1f + DRIFT * (1f - layer.drift.value)) { drawFull(layer.art.sharp, layer.alpha.value) }
+                scale(1f + DRIFT * (1f - layer.drift.value)) { with(Backcloth) { draw(layer.art.sharp, layer.alpha.value) } }
             }
-            drawScrims(launcher)
         }
-        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (veil > 0f) {
+            Backcloth.dim()
+            stage.layers.fastForEach { with(Backcloth) { draw(it.art.behindApps, it.alpha.value * veil) } }
+        }
     })
 }
 
-/** The blurred counterpart of [ShelfBackground], for the glass above it. */
+/**
+ * The blurred counterpart of [ShelfBackground], for the glass above it. With a [fixed] veil it stands still while the
+ * page scrolls, so glass that shows it need not be drawn again.
+ */
 @Stable
-internal class ShelfGlass(private val launcher: LauncherState, private val stage: SceneStage) : GlassSource {
+internal class ShelfGlass(private val launcher: LauncherState, private val stage: SceneStage, private val fixed: Float? = null) : GlassSource {
     override fun DrawScope.drawScene() {
-        val depth = launcher.home.depth.coerceIn(0f, 1f)
+        val veil = fixed ?: launcher.home.veil
         if (stage.layers.firstOrNull()?.let { it.alpha.value < 1f } != false) drawRect(TvColors.Panel, size = canvasSize())
-        if (depth < 1f) {
-            stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value) }
-            drawScrims(launcher)
+        if (veil < 1f) {
+            Backcloth.shade(launcher.shelf.titlesShade.value, if (fixed != null) 0f else launcher.home.immersion.value)
+            stage.layers.fastForEach { with(Backcloth) { draw(it.art.blurred, it.alpha.value) } }
         }
-        if (depth > 0f) stage.layers.fastForEach { drawFull(it.art.blurred, it.alpha.value * depth, Dimmed) }
+        if (veil > 0f) {
+            Backcloth.dim()
+            stage.layers.fastForEach { with(Backcloth) { draw(it.art.blurred, it.alpha.value * veil) } }
+        }
     }
-}
-
-private fun DrawScope.drawFull(image: ImageBitmap, alpha: Float, filter: ColorFilter? = null) {
-    val canvas = canvasSize()
-    drawImage(
-        image = image,
-        dstSize = IntSize(canvas.width.toInt() + 1, canvas.height.toInt() + 1),
-        alpha = alpha.coerceIn(0f, 1f),
-        colorFilter = filter,
-        filterQuality = FilterQuality.Low,
-    )
-}
-
-private fun DrawScope.drawScrims(launcher: LauncherState) {
-    val titles = launcher.shelf.titlesShade.value
-    val open = launcher.home.immersion.value.coerceIn(0f, 1f)
-    if (titles < 1f) drawFull(Scrim.plain, 1f - titles)
-    if (titles * (1f - open) > 0f) drawFull(Scrim.titles, titles * (1f - open))
-    if (titles * open > 0f) drawFull(Scrim.hero, titles * open)
 }
 
 /** How much larger than the screen artwork arrives. */
 private const val DRIFT = 0.045f
 
-/** Behind the grid the blurred artwork is a little darker, so icons and their names stand out. */
-private val Dimmed = ColorFilter.lighting(multiply = Color(0.74f, 0.74f, 0.74f), add = Color.Black)
-
 /**
- * The shade that keeps text legible over any artwork. All of its gradients are baked into one small image, so on screen
- * it is a single quad however many gradients there are.
+ * Draws a picture over the whole screen together with the shade that keeps text on it legible. The shade is in the
+ * colours of a mesh the picture is stretched over, so the GPU paints every pixel of the screen once, however many
+ * gradients there are; laid on top of the picture they would each cost as much as the picture itself.
+ *
+ * Main thread only: [shade] or [dim] first, then [draw].
  */
-private object Scrim {
+private object Backcloth {
+    private const val COLUMNS = 16
+    private const val ROWS = 27
+    private const val POINTS = (COLUMNS + 1) * (ROWS + 1)
+
+    /** Behind the grid the blurred artwork is a little darker, so icons and their names stand out. */
+    private const val DIMMED = 0.74f
+
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+    private val places = FloatArray(POINTS * 2)
+    private val colors = IntArray(POINTS)
+
+    /** How much of the picture's light is left at each point. */
+    private val light = FloatArray(POINTS)
+    private var laidOut = Size.Unspecified
+
     /** Under the clock and the Dock. */
-    val plain: ImageBitmap by lazy {
-        bake {
-            vertical(0f, 0.17f, from = 0.30f, to = 0f)
-            vertical(0.30f, 0.90f, from = 0f, to = 0.30f)
-        }
+    private val plain = light { x, y ->
+        shadow(y, 0f, 0.17f, from = 0.30f, to = 0f) * shadow(y, 0.30f, 0.90f, from = 0f, to = 0.30f)
     }
 
     /** Also under a row of titles above the Dock. */
-    val titles: ImageBitmap by lazy {
-        bake {
-            vertical(0f, 0.17f, from = 0.36f, to = 0f)
-            horizontal(0f, 0.42f, from = 0.28f, to = 0f)
-            vertical(0.20f, 0.56f, from = 0f, to = 0.34f)
-            vertical(0.42f, 0.56f, from = 0f, to = 0.26f, until = 0.60f, fade = 0.72f)
-        }
+    private val titles = light { x, y ->
+        shadow(y, 0f, 0.17f, from = 0.36f, to = 0f) * shadow(x, 0f, 0.42f, from = 0.28f, to = 0f) *
+            shadow(y, 0.20f, 0.56f, from = 0f, to = 0.34f) *
+            if (y < 0.58f) shadow(y, 0.42f, 0.56f, from = 0f, to = 0.26f) else shadow(y, 0.60f, 0.72f, from = 0.26f, to = 0f)
     }
 
     /** Under the title at the left and the row at the bottom of the screen. */
-    val hero: ImageBitmap by lazy {
-        bake {
-            vertical(0f, 0.17f, from = 0.36f, to = 0f)
-            horizontal(0f, 0.74f, from = 0.68f, to = 0f)
-            vertical(0.40f, 0.94f, from = 0f, to = 0.74f)
+    private val hero = light { x, y ->
+        shadow(y, 0f, 0.17f, from = 0.36f, to = 0f) * shadow(x, 0f, 0.74f, from = 0.68f, to = 0f) * shadow(y, 0.40f, 0.94f, from = 0f, to = 0.74f)
+    }
+
+    private inline fun light(at: (x: Float, y: Float) -> Float) = FloatArray(POINTS) { i -> at((i % (COLUMNS + 1)) / COLUMNS.toFloat(), (i / (COLUMNS + 1)) / ROWS.toFloat()) }
+
+    /** The light left by a shade that goes from [from] at [start] to [to] at [end]. Eased: where a linear one begins, a line shows. */
+    private fun shadow(at: Float, start: Float, end: Float, from: Float, to: Float): Float {
+        val t = ((at - start) / (end - start)).coerceIn(0f, 1f)
+        return 1f - (from + (to - from) * t * t * (3 - 2 * t))
+    }
+
+    /** For artwork behind the Dock: [titled] 0..1 with a row of titles above it, [open] 0..1 with those filling the screen. */
+    fun shade(titled: Float, open: Float) {
+        val hero = titled * open.coerceIn(0f, 1f)
+        val row = titled - hero
+        val none = 1f - titled
+        for (i in light.indices) {
+            light[i] = (1f - none * (1f - plain[i])) * (1f - row * (1f - titles[i])) * (1f - hero * (1f - this.hero[i]))
         }
     }
 
-    private fun bake(paint: Canvas.() -> Unit): ImageBitmap {
-        val bitmap = Bitmap.createBitmap(Blur.WIDTH, Blur.HEIGHT, Bitmap.Config.ARGB_8888)
-        Canvas(bitmap).paint()
-        return bitmap.asImageBitmap().also { it.prepareToDraw() }
-    }
+    /** For blurred artwork behind the grid. */
+    fun dim() = light.fill(DIMMED)
 
-    private fun Canvas.vertical(start: Float, end: Float, from: Float, to: Float) =
-        drawRect(0f, 0f, width.toFloat(), height.toFloat(), eased(0f, start * height, 0f, end * height, from, to))
-
-    /** A band that is darkest between [end] and [until] and gone at [fade]. */
-    private fun Canvas.vertical(start: Float, end: Float, from: Float, to: Float, until: Float, fade: Float) {
-        val middle = (end + until) / 2 * height
-        drawRect(0f, 0f, width.toFloat(), middle, eased(0f, start * height, 0f, end * height, from, to))
-        drawRect(0f, middle, width.toFloat(), height.toFloat(), eased(0f, until * height, 0f, fade * height, to, from))
-    }
-
-    private fun Canvas.horizontal(start: Float, end: Float, from: Float, to: Float) =
-        drawRect(0f, 0f, width.toFloat(), height.toFloat(), eased(start * width, 0f, end * width, 0f, from, to))
-
-    /** A smoothstep ramp: a plain linear one shows a visible line where it begins. */
-    private fun eased(x0: Float, y0: Float, x1: Float, y1: Float, from: Float, to: Float): Paint {
-        val stops = FloatArray(9) { it / 8f }
-        val colors = IntArray(9) {
-            val t = stops[it]
-            val a = from + (to - from) * t * t * (3 - 2 * t)
-            (a * 255).toInt() shl 24
+    fun DrawScope.draw(image: ImageBitmap, alpha: Float) {
+        val shown = (alpha * 255 + 0.5f).toInt().coerceIn(0, 255)
+        if (shown == 0) return
+        layOut(canvasSize())
+        for (i in colors.indices) {
+            val level = (light[i] * 255 + 0.5f).toInt().coerceIn(0, 255)
+            colors[i] = shown shl 24 or (level shl 16) or (level shl 8) or level
         }
-        return Paint(Paint.DITHER_FLAG).apply { shader = LinearGradient(x0, y0, x1, y1, colors, stops, Shader.TileMode.CLAMP) }
+        drawIntoCanvas { it.nativeCanvas.drawBitmapMesh(image.asAndroidBitmap(), COLUMNS, ROWS, places, 0, colors, 0, paint) }
+    }
+
+    private fun layOut(size: Size) {
+        if (size == laidOut) return
+        laidOut = size
+        for (i in 0 until POINTS) {
+            places[i * 2] = size.width * (i % (COLUMNS + 1)) / COLUMNS
+            places[i * 2 + 1] = size.height * (i / (COLUMNS + 1)) / ROWS
+        }
     }
 }

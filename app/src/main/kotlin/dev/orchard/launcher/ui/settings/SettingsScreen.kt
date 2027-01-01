@@ -1,19 +1,33 @@
 package dev.orchard.launcher.ui.settings
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
@@ -21,9 +35,18 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -48,6 +71,9 @@ fun SettingsScreen(state: SettingsState) {
     SideEffect { state.glassInUse = tier }
     LaunchedEffect(launcher.resumed) { if (launcher.resumed) state.recheck() }
     LaunchedEffect(state) { state.followAccess() }
+    LaunchedEffect(state) { state.followSmartTube() }
+    LaunchedEffect(state) { state.followWeather() }
+    LaunchedEffect(state) { state.followOptimizer() }
 
     OpeningWindow(state) {
         LeftPane(state)
@@ -164,12 +190,58 @@ private fun Modifier.edge(page: PageEntry, lineTop: () -> Float): Modifier = gra
     alpha = ramp(y, -72f, -8f)
 }
 
+/** Takes the place of the picture on the left while the name of a city is typed. */
+@Composable
+private fun CityField(state: SettingsState) {
+    var value by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    fun done(text: String) {
+        keyboard?.hide()
+        state.findCity(text)
+    }
+    BackHandler { done("") }
+    // The Home button closes Settings from under it.
+    DisposableEffect(Unit) { onDispose { state.findCity("") } }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        // The window has only just begun to accept a keyboard; Android learns of it with the next frame.
+        repeat(3) { withFrameNanos {} }
+        keyboard?.show()
+    }
+    Column(Modifier.offset((LEFT_CENTRE - 330f).dp, 300.dp).width(660.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        TvText("Your City", TvType.Headline)
+        BasicTextField(
+            value = value,
+            onValueChange = { value = it.take(40) },
+            modifier = Modifier
+                .padding(top = 34.dp)
+                .fillMaxWidth()
+                .drawBehind { drawRoundRect(TvColors.FillStrong, cornerRadius = CornerRadius(24.dp.toPx())) }
+                .padding(horizontal = 32.dp, vertical = 20.dp)
+                .focusRequester(focus)
+                .onPreviewKeyEvent {
+                    // The keyboard keeps directions to itself while it is up; one arriving here means it has gone.
+                    val leaves = it.key == Key.DirectionDown || it.key == Key.DirectionUp || it.key == Key.DirectionCenter
+                    if (leaves && it.type == KeyEventType.KeyUp) done(value)
+                    leaves
+                },
+            singleLine = true,
+            textStyle = TvType.Title3.copy(color = Color.White, textAlign = TextAlign.Center),
+            cursorBrush = SolidColor(TvColors.Blue),
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { done(value) }),
+        )
+    }
+}
+
 /** Lines of even length, as centred text needs. */
 private val Paragraph = TvType.Body.copy(lineBreak = LineBreak.Heading)
 
 /** The picture and explanation for whatever is focused. It stays put and dissolves while pages slide past. */
 @Composable
 private fun LeftPane(state: SettingsState) {
+    if (state.typing) return CityField(state)
     val page = state.top
     val carried = state.dock.focusedId?.takeIf { page.id == PageId.TopRow }?.let { state.launcher.app(it) }
     val row = page.focusedRow

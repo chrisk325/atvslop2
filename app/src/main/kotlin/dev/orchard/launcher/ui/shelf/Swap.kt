@@ -1,11 +1,11 @@
 package dev.orchard.launcher.ui.shelf
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Movement
+import dev.orchard.launcher.design.Moving
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,10 +21,10 @@ internal class Swap<T : Any>(private val scope: CoroutineScope) {
     @Stable
     class Slot<T>(val value: T, val dx: Float, val dy: Float) {
         /** Runs linearly 0..1 over [ENTER_MS]; see [part]. */
-        val enter = Animatable(0f)
+        val enter = Moving(0f)
 
         /** 1 while wanted, 0 = gone. */
-        val stay = Animatable(1f)
+        val stay = Moving(1f)
         var outX = 0f
             private set
         var outY = 0f
@@ -77,20 +77,20 @@ internal class Swap<T : Any>(private val scope: CoroutineScope) {
     private fun arrive(value: T, dx: Float, dy: Float) {
         val slot = Slot(value, dx, dy)
         slots += slot
-        scope.launch { slot.enter.animateTo(1f, tween(ENTER_MS, easing = LinearEasing)) }
+        slot.enter.moveTo(1f, Entrance, scope)
     }
 
     private fun stay(slot: Slot<T>) {
         if (!slot.leaving) return
         slot.remain()
-        scope.launch { slot.stay.animateTo(1f, Motion.fade(LEAVE_MS)) }
+        slot.stay.moveTo(1f, Exit, scope)
     }
 
     private fun leave(slot: Slot<T>, dx: Float, dy: Float) {
         if (slot.leaving) return
         slot.leave(dx, dy)
         scope.launch {
-            slot.stay.animateTo(0f, Motion.fade(LEAVE_MS))
+            slot.stay.animateTo(0f, Exit)
             slots -= slot
         }
     }
@@ -104,5 +104,7 @@ internal class Swap<T : Any>(private val scope: CoroutineScope) {
 
         /** After the first of several quick moves: longer than the repeats of a held button are apart. */
         private const val RUN_SETTLE_MS = 150L
+        private val Entrance = Movement.Timed(ENTER_MS, LinearEasing)
+        private val Exit = Motion.fade(LEAVE_MS)
     }
 }

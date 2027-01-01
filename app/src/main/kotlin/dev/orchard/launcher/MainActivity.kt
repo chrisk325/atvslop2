@@ -5,8 +5,10 @@ import android.graphics.PixelFormat
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import dev.orchard.launcher.design.WindowGrabber
 import dev.orchard.launcher.input.KeyRouter
@@ -14,6 +16,7 @@ import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.system.HomeRequest
 import dev.orchard.launcher.system.HomeRequests
 import dev.orchard.launcher.system.PerformanceGovernor
+import dev.orchard.launcher.system.hasScreenReader
 import dev.orchard.launcher.system.requestSmoothestMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +31,9 @@ class MainActivity : ComponentActivity() {
     /** Another app has been in front since the last resume. */
     private var wasAway = false
 
+    private val accessibility by lazy { getSystemService(AccessibilityManager::class.java) }
+    private val servicesChanged = AccessibilityManager.AccessibilityStateChangeListener { launcher.described = hasScreenReader() }
+
     /** Main thread plus Compose's frame clock, which animations started outside composition need. */
     private val uiScope = CoroutineScope(AndroidUiDispatcher.Main + SupervisorJob())
 
@@ -40,6 +46,9 @@ class MainActivity : ComponentActivity() {
         governor = app.governor
         window.setFormat(PixelFormat.OPAQUE)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+        typing(false)
+        launcher.onTyping = ::typing
+        accessibility.addAccessibilityStateChangeListener(servicesChanged)
         requestSmoothestMode(window)
         val grabber = WindowGrabber(window)
         setContent { LauncherRoot(launcher, grabber, governor.tier(launcher.settings.glass)) }
@@ -71,13 +80,26 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) learner(event.keyCode)
             return true
         }
-        return if (!launcher.textInputActive && keys.dispatch(event)) true else super.dispatchKeyEvent(event)
+        if (launcher.textInputActive || !keys.dispatch(event)) return super.dispatchKeyEvent(event)
+        // Compose would only look at what the button changed after the next frame.
+        Snapshot.sendApplyNotifications()
+        return true
+    }
+
+    /**
+     * Every press makes a detour through the on-screen keyboard's process first, which on a slow TV can take longer than
+     * a frame. While nothing is being typed the window therefore says it has no use for a keyboard.
+     */
+    private fun typing(on: Boolean) {
+        val flag = WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+        if (on) window.clearFlags(flag) else window.addFlags(flag)
     }
 
     override fun onResume() {
         super.onResume()
         wasAway = false
         launcher.onResume()
+        launcher.described = hasScreenReader()
         governor.watch(window)
         HomeRequests.receiver = ::handle
         HomeRequests.learner = { code -> launcher.buttonLearner?.let { it(code); true } ?: false }
@@ -98,6 +120,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        accessibility.removeAccessibilityStateChangeListener(servicesChanged)
         uiScope.cancel()
         (application as OrchardApp).detach(this)
         super.onDestroy()

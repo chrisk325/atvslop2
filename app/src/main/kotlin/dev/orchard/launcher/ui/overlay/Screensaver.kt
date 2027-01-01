@@ -199,7 +199,7 @@ fun ScreensaverTimer(launcher: LauncherState) {
     LaunchedEffect(launcher) {
         val idle = snapshotFlow {
             val blocked = !launcher.resumed || launcher.launchSource != null || launcher.textInputActive ||
-                launcher.topOverlay?.overlay.let { it == Overlay.Onboarding || it == Overlay.Screensaver }
+                launcher.topOverlay?.overlay.let { it == Overlay.Onboarding || it == Overlay.Optimize || it == Overlay.Screensaver }
             // The time of the last input is part of the value so that every press starts the wait again.
             if (blocked) null else launcher.settings.screensaverMinutes to launcher.lastInput
         }

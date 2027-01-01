@@ -33,25 +33,24 @@ import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.toGpu
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.ArtworkLoader
+import dev.orchard.launcher.model.KnownLogo
 import dev.orchard.launcher.model.SceneArt
 import dev.orchard.launcher.model.Wallpaper
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Loads artwork with Coil, then cuts it to size and moves it to graphics memory itself, so drawing it is one plain quad. */
 class CoilArtworkLoader(
     private val context: Context,
-    /** Two at a time: more decodes in parallel would steal frames from the animation they are for. */
-    private val work: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(2),
+    private val work: CoroutineDispatcher = Quiet,
 ) : ArtworkLoader {
     private val scope = CoroutineScope(SupervisorJob() + work)
 
@@ -70,10 +69,10 @@ class CoilArtworkLoader(
     }
     private val scenes = LruCache<String, SceneArt>(SCENES)
     private val logos = LruCache<String, Logo>(LOGOS)
+    private val stored = LogoStore(context)
 
-    /** The chosen wallpaper out of focus, and its id. Next to nothing in size, and behind every app without titles. */
-    @Volatile
-    private var soft: Pair<String, SceneArt>? = null
+    /** The chosen wallpaper as it is behind the Dock, and one more for trying out another blur in Settings. */
+    private val soft = LruCache<String, SceneArt>(2)
 
     /** Work under way, shared by everyone who asks for the same thing. */
     private class Flight(val result: Deferred<Any?>) {
@@ -104,6 +103,7 @@ class CoilArtworkLoader(
         thumbnails.trimToSize(bytes)
         scenes.trimToSize(sceneCount)
         logos.trimToSize(sceneCount)
+        soft.trimToSize(1)
     }
 
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbnails[thumbnailKey(uri, width, height)]
@@ -113,6 +113,17 @@ class CoilArtworkLoader(
         return thumbnails[key] ?: shared(key) {
             thumbnails[key] ?: decode(uri, width, height)?.let { source ->
                 crop(source, width, height, focusY(source, width, height)).toGpu().also { thumbnails.put(key, it) }
+            }
+        }
+    }
+
+    override fun cachedCard(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap? = thumbnails[cardKey(uri, width, height, corner, shaded)]
+
+    override suspend fun card(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap? {
+        val key = cardKey(uri, width, height, corner, shaded)
+        return thumbnails[key] ?: shared(key) {
+            thumbnails[key] ?: decode(uri, width, height)?.let { source ->
+                CardPainter.finish(crop(source, width, height, focusY(source, width, height)), corner.toFloat(), shaded).toGpu().also { thumbnails.put(key, it) }
             }
         }
     }
@@ -145,24 +156,28 @@ class CoilArtworkLoader(
 
     override val wallpapers: List<Wallpaper> = Picture.all.map { it.wallpaper }
 
-    override suspend fun softWallpaper(id: String): SceneArt {
-        soft?.let { (of, scene) -> if (of == id) return scene }
+    override suspend fun softWallpaper(id: String, blur: Int): SceneArt {
+        val key = "soft:$blur:$id"
+        soft[key]?.let { return it }
         val sharp = wallpaper(id)
-        val scene = shared<SceneArt>("soft:$id") {
-            val blurred = Blur.backdrop(sharp.sharp.asAndroidBitmap())
-            SceneArt("soft:${sharp.key}", blurred.toGpu(), sharp.blurred, sharp.accent)
-        } ?: return sharp
-        soft = id to scene
-        return scene
+        return shared<SceneArt>(key) {
+            soft[key] ?: Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).toGpu().let { picture ->
+                SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred)
+            }.also { soft.put(key, it) }
+        } ?: sharp
     }
 
     override suspend fun logo(app: AppInfo): ImageBitmap? {
-        // An app update can bring a new logo, and always a new tile.
-        logos[app.id]?.let { if (it.tile === app.art.tile) return it.image }
-        val image = shared("logo:${app.id}") { artOf(app)?.let(LogoPainter::lift)?.toGpu() }
+        cachedLogo(app)?.let { return it.image }
+        val image = shared("logo:${app.id}") {
+            stored.logo(app.id) { if (LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap())) null else artOf(app)?.let(LogoPainter::lift) }?.toGpu()
+        }
         logos.put(app.id, Logo(app.art.tile, image))
         return image
     }
+
+    // An app update can bring a new logo, and always a new tile.
+    override fun cachedLogo(app: AppInfo): KnownLogo? = logos[app.id]?.takeIf { it.tile === app.art.tile }?.known
 
     private fun artOf(app: AppInfo): Drawable? {
         val packages = context.packageManager
@@ -177,6 +192,7 @@ class CoilArtworkLoader(
     private fun remember(key: String, sharp: Bitmap): SceneArt {
         val blurred = Blur.bake(sharp)
         val (accent, _) = TileBaker.accents(blurred)
+        sharp.setHasAlpha(false)
         return SceneArt(key, sharp.toGpu(), blurred.toGpu(), Color(accent)).also { scenes.put(key, it) }
     }
 
@@ -261,7 +277,9 @@ class CoilArtworkLoader(
         .build()
 
     /** [image] is null for an app whose icon only works as a whole; that is worth remembering too. */
-    private class Logo(val tile: ImageBitmap, val image: ImageBitmap?)
+    private class Logo(val tile: ImageBitmap, val image: ImageBitmap?) {
+        val known = KnownLogo(image)
+    }
 
     internal companion object {
         private const val THUMBNAIL_BYTES = 24 * 1024 * 1024
@@ -271,8 +289,10 @@ class CoilArtworkLoader(
         private const val SCENE_HEIGHT = 720
         private const val RETRY_MS = 20_000L
 
-        private const val LOGOS = 8
+        /** As many as the Dock holds, and one to come. */
+        private const val LOGOS = 9
 
+        private fun cardKey(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean) = "$width/$height/$corner/$shaded/$uri"
         private fun thumbnailKey(uri: String, width: Int, height: Int) = "$width/$height/$uri"
 
         /** Faces and titles sit in the upper half of a poster; cutting a wide strip from its middle would lose them. */

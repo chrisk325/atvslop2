@@ -14,6 +14,8 @@ import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRow
 import dev.orchard.launcher.model.ShelfRowKind
+import dev.orchard.launcher.model.Sky
+import dev.orchard.launcher.model.Weather
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -284,6 +286,26 @@ class ShelfFilmTest {
         val changing = recompositions { film.highlight(FakeWorld.YOUTUBE, settle = 1600) }
         assertTrue("another app took $changing recompositions in 100 frames", changing <= 16)
         println("recompositions per 100 frames: opening $opening, moving $moving, another app $changing")
+    }
+
+    @Test fun weatherAcrossFromTheClock() {
+        val world = FakeWorld()
+        val film = film(world)
+        film.run(500)
+        rule.onNodeWithText("Rain").assertDoesNotExist()
+        for (sky in Sky.entries) for (night in listOf(false, true)) {
+            if (night && sky != Sky.Clear && sky != Sky.PartlyCloudy) continue
+            val weather = Weather(sky, night, 21.4f, "San Francisco")
+            film.ui { world.weather.weather.value = weather }
+            film.run(500)
+            rule.onNodeWithText(weather.title).assertExists()
+            film.still("weather-$sky" + if (night) "-night" else "")
+        }
+        rule.onNodeWithText("San Francisco").assertExists()
+        film.ui { world.settings.update { it.copy(showWeather = false) } }
+        film.run(300)
+        rule.onNodeWithText("San Francisco").assertDoesNotExist()
+        rule.onNodeWithText("9:41").assertExists()
     }
 
     @Test fun offline() {

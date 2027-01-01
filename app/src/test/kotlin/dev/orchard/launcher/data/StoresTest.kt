@@ -56,6 +56,18 @@ class StoresTest {
         assertEquals(5, settings().settings.value.columns)
     }
 
+    @Test fun `the blur chosen by name in older versions is kept as a number`() {
+        fun blur(stored: String): Int {
+            settingsFile.writeText("""{"blur":$stored}""")
+            return settings().settings.value.blur
+        }
+        assertEquals(listOf(0, 10, 20, 50), listOf("Off", "Light", "Medium", "Strong").map { blur("\"$it\"") })
+        assertEquals(listOf(35, 35, 50, 0), listOf("35", "37", "80", "-3").map(::blur))
+        settings().update { it.copy(blur = 45) }
+        eventually("saved") { "45" in settingsFile.readText() }
+        assertEquals(45, settings().settings.value.blur)
+    }
+
     @Test fun `first run puts streaming apps in the dock`() {
         val layout = layout(ListedApps(*all.toTypedArray())).layout.value!!
         assertEquals(listOf(nuvio, youtube, kodi, smartTube, extras[0]).map { it.id }, layout.dock)

@@ -17,7 +17,8 @@ import kotlin.math.roundToInt
 /**
  * Lifts an app's logo off its banner or icon, so that it can stand on the wallpaper by itself. Most TV banners are a logo
  * on one plain colour; that colour is made transparent again. Null when there is no such colour, or when what is left
- * would be too dark to read on a wallpaper: then the whole icon is the better picture.
+ * would be too dark to read on a wallpaper: then the whole icon is the better picture. So it is for every icon that
+ * [belongsOnLight].
  */
 internal object LogoPainter {
     const val WIDTH = 640
@@ -32,6 +33,15 @@ internal object LogoPainter {
 
     /** How far, in pixels, a soft edge reaches at the size worked at. */
     private const val EDGE = 3
+
+    /** Whether [tile] is a logo on white or nearly so, like Google Play's: made for that, it looks torn off without it. */
+    fun belongsOnLight(tile: Bitmap): Boolean {
+        val readable = if (tile.config == Bitmap.Config.HARDWARE) tile.copy(Bitmap.Config.ARGB_8888, false) else tile
+        val rim = listOf(0.06f to 0.5f, 0.94f to 0.5f, 0.5f to 0.08f, 0.5f to 0.92f)
+        val light = rim.all { (x, y) -> Color.luminance(readable.getPixel((x * readable.width).toInt(), (y * readable.height).toInt())) > 0.6f }
+        if (readable !== tile) readable.recycle()
+        return light
+    }
 
     fun lift(art: Drawable): Bitmap? {
         val source = if (art is AdaptiveIconDrawable) art.foreground ?: return null else art
@@ -72,14 +82,12 @@ internal object LogoPainter {
 
         // Rounded corners baked into the banner are not part of the logo either.
         val offs = FloatArray(w * h) { i -> if (i % w < insetX || i % w >= w - insetX || i / w < insetY || i / w >= h - insetY) 0f else off(pixels[i], behind[i / w]) }
-        // On white, white inside a badge is a part of the badge, such as the triangle in a play button.
-        if (ColorUtils.calculateLuminance(top) > 0.8 && ColorUtils.calculateLuminance(bottom) > 0.8) keepBadges(offs, w, h)
         val source = pixels.copyOf()
         for (y in 0 until h) {
             val back = behind[y]
             for (x in 0 until w) {
                 val i = y * w + x
-                pixels[i] = if (offs[i] <= NOISE) 0 else if (offs[i] == INSIDE) source[i] else cut(source, offs, x, y, w, h, back)
+                pixels[i] = if (offs[i] <= NOISE) 0 else cut(source, offs, x, y, w, h, back)
             }
         }
         return true
@@ -96,7 +104,7 @@ internal object LogoPainter {
         var atEdge = false
         for (ny in max(0, y - EDGE)..min(h - 1, y + EDGE)) for (nx in max(0, x - EDGE)..min(w - 1, x + EDGE)) {
             val n = ny * w + nx
-            if (offs[n] <= NOISE) atEdge = true else if (offs[n] != INSIDE && offs[n] > offs[clean]) clean = n
+            if (offs[n] <= NOISE) atEdge = true else if (offs[n] > offs[clean]) clean = n
         }
         if (!atEdge) return c
         val a = offs[i] / offs[clean]
@@ -105,47 +113,6 @@ internal object LogoPainter {
         val rough = ((offs[i] - NOISE) / (SOLID - NOISE)).coerceIn(0.01f, 1f)
         return if (rough >= 1f) c else Color.argb((rough * 255).roundToInt(), unmix(Color.red(c), Color.red(back), rough), unmix(Color.green(c), Color.green(back), rough), unmix(Color.blue(c), Color.blue(back), rough))
     }
-
-    /** Marks as [INSIDE] the background-coloured parts that lie within a solid badge, unlike the holes in letters. */
-    private fun keepBadges(offs: FloatArray, w: Int, h: Int) {
-        val seen = BooleanArray(offs.size)
-        val stack = IntArray(offs.size)
-        val outside = BooleanArray(offs.size)
-
-        /** Every pixel connected to [start] for which [belongs] holds; calls [each] for it. */
-        fun flood(start: Int, belongs: (Int) -> Boolean, each: (Int) -> Unit) {
-            var size = 0
-            stack[size++] = start
-            seen[start] = true
-            while (size > 0) {
-                val i = stack[--size]
-                each(i)
-                val x = i % w
-                if (x > 0 && !seen[i - 1] && belongs(i - 1)) { seen[i - 1] = true; stack[size++] = i - 1 }
-                if (x < w - 1 && !seen[i + 1] && belongs(i + 1)) { seen[i + 1] = true; stack[size++] = i + 1 }
-                if (i >= w && !seen[i - w] && belongs(i - w)) { seen[i - w] = true; stack[size++] = i - w }
-                if (i < offs.size - w && !seen[i + w] && belongs(i + w)) { seen[i + w] = true; stack[size++] = i + w }
-            }
-        }
-        flood(0, { offs[it] <= NOISE }) { outside[it] = true }
-        for (start in offs.indices) {
-            if (seen[start]) continue
-            val box = Rect(w, h, 0, 0)
-            var area = 0
-            var holes = 0
-            val members = ArrayList<Int>()
-            flood(start, { !outside[it] }) { i ->
-                area++
-                if (offs[i] <= NOISE) { holes++; members += i }
-                box.union(i % w, i / w)
-            }
-            val filled = area / ((box.width() + 1f) * (box.height() + 1f))
-            if (box.height() > h * 0.12f && filled > 0.86f && holes in 1..(area * 0.3f).toInt()) members.forEach { offs[it] = INSIDE }
-        }
-    }
-
-    /** Stands for a distance that no pixel has. */
-    private const val INSIDE = 2f
 
     private fun unmix(mixed: Int, back: Int, a: Float) = ((mixed - (1 - a) * back) / a).roundToInt().coerceIn(0, 255)
 

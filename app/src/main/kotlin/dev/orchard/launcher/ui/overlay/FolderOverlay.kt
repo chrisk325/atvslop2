@@ -1,8 +1,6 @@
 package dev.orchard.launcher.ui.overlay
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +10,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -65,6 +64,9 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.AppTile
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
+import dev.orchard.launcher.design.MovingOffset
+import dev.orchard.launcher.design.MovingRect
 import dev.orchard.launcher.design.TileMotion
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
@@ -259,7 +261,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
     fun beginRenaming() {
         nameFocused = true
         renaming = true
-        launcher.textInputActive = true
+        launcher.takeText(true)
     }
 
     /** An empty [name] keeps the old one. */
@@ -267,7 +269,7 @@ class FolderState(val launcher: LauncherState, val entry: OverlayEntry, val over
         if (!renaming) return
         renaming = false
         pressed = false
-        launcher.textInputActive = false
+        launcher.takeText(false)
         val trimmed = name?.trim().orEmpty()
         if (trimmed.isNotEmpty()) launcher.services.layout.update { it.renameFolder(overlay.folderId, trimmed) }
     }
@@ -334,7 +336,7 @@ fun FolderOverlay(state: FolderState) {
     state.density = density
     val tile = remember { (state.overlay.anchor * (1f / density)).focused() }
     // The click that opened the folder is still in its tile.
-    val press = remember { Animatable(launcher.home.pressOf("folder:${state.overlay.folderId}")) }
+    val press = remember { Moving(launcher.home.pressOf("folder:${state.overlay.folderId}")) }
     LaunchedEffect(Unit) { press.animateTo(0f, Motion.release()) }
 
     /** The folder's tile on Home, where everything folds into. */
@@ -347,8 +349,8 @@ fun FolderOverlay(state: FolderState) {
         launcher.close(state.entry)
     }
 
-    val panel = remember { Animatable(geometry.panel, Rect.VectorConverter) }
-    val scroll = remember { Animatable(0f) }
+    val panel = remember { MovingRect(geometry.panel) }
+    val scroll = remember { Moving(0f) }
     LaunchedEffect(geometry) { panel.animateTo(geometry.panel, Motion.reflow()) }
     LaunchedEffect(state.topRow, geometry) { scroll.animateTo(state.topRow * geometry.rowPitch, Motion.scroll()) }
 
@@ -427,7 +429,7 @@ private fun FolderTile(
     open: () -> Float, scroll: () -> Float, wobble: State<Float>?,
 ) {
     val rest = geometry.tile(index)
-    val place = remember { Animatable(rest.topLeft, Offset.VectorConverter) }
+    val place = remember { MovingOffset(rest.topLeft) }
     LaunchedEffect(rest) { place.animateTo(rest.topLeft, Motion.reflow()) }
     // Focus lets go as the folder starts to close, so that its icon arrives as small as the others.
     val focused = state.index == index && !state.nameFocused && !state.entry.closing
@@ -460,12 +462,12 @@ private fun FolderTile(
 @Composable
 private fun FolderName(state: FolderState, geometry: FolderGeometry, anchor: () -> Rect, open: () -> Float) {
     val name = state.folder?.name.orEmpty()
-    val focus = remember { Animatable(0f) }
+    val focus = remember { Moving(0f) }
     LaunchedEffect(state.nameFocused) { focus.animateTo(if (state.nameFocused) 1f else 0f, if (state.nameFocused) Motion.focusIn() else Motion.focusOut()) }
-    val press = remember { Animatable(0f) }
+    val press = remember { Moving(0f) }
     val pressed = state.pressed && state.nameFocused
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
-    val top = remember { Animatable(geometry.panel.top) }
+    val top = remember { Moving(geometry.panel.top) }
     LaunchedEffect(geometry) { top.animateTo(geometry.panel.top, Motion.reflow()) }
 
     Box(
@@ -509,8 +511,12 @@ private fun NameField(state: FolderState, name: String) {
         state.finishRenaming(text)
     }
     BackHandler { done(value.text) }
+    // The Home button closes the folder from under it.
+    DisposableEffect(Unit) { onDispose { state.finishRenaming(null) } }
     LaunchedEffect(Unit) {
         focus.requestFocus()
+        // The window has only just begun to accept a keyboard; Android learns of it with the next frame.
+        repeat(3) { withFrameNanos {} }
         keyboard?.show()
     }
     BasicTextField(

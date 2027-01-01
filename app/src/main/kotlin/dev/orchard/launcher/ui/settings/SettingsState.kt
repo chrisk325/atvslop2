@@ -1,7 +1,6 @@
 package dev.orchard.launcher.ui.settings
 
 import android.os.Build
-import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -18,12 +17,14 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.OverlayEntry
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.input.KeyPhase
 import dev.orchard.launcher.input.KeyTarget
 import dev.orchard.launcher.input.TvKey
 import dev.orchard.launcher.input.isMove
 import dev.orchard.launcher.model.UiSound
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -77,10 +78,10 @@ class PageEntry(val id: PageId, val serial: Int, isRoot: Boolean, build: () -> S
     val top: Float get() = if (id == PageId.TopRow) 404f else 196f
     val viewport: Float get() = 1080f - 60f - top
 
-    val scroll = Animatable(layout.scrollFor(focus, viewport))
+    val scroll = Moving(layout.scrollFor(focus, viewport))
 
     /** 0 = still to the right, 1 = in place. */
-    val shown = Animatable(if (isRoot) 1f else 0f)
+    val shown = Moving(if (isRoot) 1f else 0f)
     var leaving by mutableStateOf(false)
 
     fun focusOn(index: Int): Boolean {
@@ -108,7 +109,16 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
 
     private var status by mutableStateOf(SystemStatus())
     private var titlesAllowed by mutableStateOf(launcher.services.shelf.hasAccess.value)
+    private var smartTube by mutableStateOf(launcher.services.shelf.smartTube.value)
     private var freed by mutableStateOf<Int?>(null)
+    private var weather by mutableStateOf(launcher.services.weather.weather.value)
+    private var optimizer by mutableStateOf(launcher.services.optimizer.state.value)
+
+    /** The user is typing the name of a city. */
+    var typing by mutableStateOf(false)
+        private set
+    private var cities by mutableStateOf<CitySearch?>(null)
+    private var searching: Job? = null
     private val listening get() = launcher.buttonLearner != null
     private var calledOff = false
 
@@ -139,6 +149,10 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 version = BuildConfig.VERSION_NAME,
             ),
             listening = listening,
+            smartTube = smartTube,
+            weather = weather,
+            cities = cities,
+            optimizer = optimizer,
         )
     }
 
@@ -163,6 +177,27 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     }
 
     suspend fun followAccess(): Nothing = launcher.services.shelf.hasAccess.collect { titlesAllowed = it }
+    suspend fun followWeather(): Nothing = launcher.services.weather.weather.collect { weather = it }
+    suspend fun followOptimizer(): Nothing = launcher.services.optimizer.state.collect { optimizer = it }
+    suspend fun followSmartTube(): Nothing = launcher.services.shelf.smartTube.collect { smartTube = it }
+
+    /** An empty [name] calls it off. */
+    fun findCity(name: String) {
+        if (!typing) return
+        typing = false
+        launcher.takeText(false)
+        val text = name.trim()
+        if (text.isEmpty()) return
+        searching?.cancel()
+        cities = CitySearch(text)
+        searching = launcher.scope.launch {
+            val found = launcher.services.weather.search(text)
+            cities = CitySearch(text, found, failed = found == null)
+            val first = found?.firstOrNull() ?: return@launch
+            val page = top
+            if (page.id == PageId.Weather && page.focusOn(page.page.rows.indexOfFirst { (it.action as? SettingsAction.WeatherIn)?.place == first })) follow(page)
+        }
+    }
 
     /** How far other pages have pushed [page] aside. Read while drawing. */
     fun covered(page: PageEntry): Float {
@@ -181,6 +216,10 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
     private fun pop() {
         val page = top
         page.leaving = true
+        if (page.id == PageId.Weather) {
+            searching?.cancel()
+            cities = null
+        }
         launcher.scope.launch {
             page.shown.animateTo(0f, Motion.scroll())
             pages -= page
@@ -228,16 +267,18 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
         val page = top
         if (!page.focusOn(page.focus + step)) return false
         pressed = false
-        launcher.scope.launch { page.scroll.animateTo(page.layout.scrollFor(page.focus, page.viewport), Motion.scroll()) }
+        follow(page)
         return true
     }
+
+    private fun follow(page: PageEntry) = page.scroll.moveTo(page.layout.scrollFor(page.focus, page.viewport), Motion.scroll(), launcher.scope)
 
     private fun perform(action: SettingsAction) {
         val before = launcher.settings
         val layoutBefore = launcher.layout
         when (action) {
             is SettingsAction.Open -> push(action.page)
-            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background,
+            is SettingsAction.Toggle, is SettingsAction.Columns, is SettingsAction.Glass, is SettingsAction.Background, is SettingsAction.Blur, is SettingsAction.Degrees, is SettingsAction.WeatherIn,
             is SettingsAction.ScreensaverAfter, is SettingsAction.ToggleTitles, SettingsAction.ForgetButton ->
                 if (before.after(action) != before) launcher.services.settings.update { it.after(action) }
             is SettingsAction.ToggleDock, is SettingsAction.ToggleHidden ->
@@ -263,7 +304,13 @@ class SettingsState(val launcher: LauncherState, val entry: OverlayEntry, val ov
                 launcher.services.settings.update { it.copy(switcherButton = code) }
                 system.playSound(UiSound.Select)
             }
+            SettingsAction.FindCity -> {
+                launcher.takeText(true)
+                typing = true
+            }
+            SettingsAction.Optimize -> launcher.services.optimizer.start()
             SettingsAction.AllowTitles -> system.requestTvListingsPermission()
+            is SettingsAction.OpenStore -> system.openStore(action.packageName)
             SettingsAction.SetAsDefault -> if (status.isDefault) system.openSystemSettings() else system.requestDefaultLauncher()
             SettingsAction.HomeTakeover ->
                 if (status.homeServiceOn) launcher.services.settings.update { it.after(SettingsAction.Toggle(Flag.HomeButton)) }

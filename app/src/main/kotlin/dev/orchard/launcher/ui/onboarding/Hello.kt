@@ -1,8 +1,6 @@
 package dev.orchard.launcher.ui.onboarding
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +16,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import dev.orchard.launcher.design.Movement
+import dev.orchard.launcher.design.Moving
 
 /** "hello" as one pen stroke, on a [HELLO_WIDTH] x [HELLO_HEIGHT] grid. */
 private const val HELLO =
@@ -33,8 +33,8 @@ const val HELLO_HEIGHT = 214f
 /** Writes itself once, the way a pen would. */
 @Composable
 fun Hello(modifier: Modifier = Modifier) {
-    val written = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { written.animateTo(1f, tween(durationMillis = 2_000, delayMillis = 250, easing = CubicBezierEasing(0.42f, 0f, 0.4f, 1f))) }
+    val written = remember { Moving(0f) }
+    LaunchedEffect(Unit) { written.animateTo(1f, Movement.Timed(2_000, CubicBezierEasing(0.42f, 0f, 0.4f, 1f), delayMillis = 250)) }
     val pen = remember { PathMeasure().apply { setPath(PathParser().parsePathString(HELLO).toPath(), false) } }
     val ink = remember { Path() }
     Spacer(modifier.drawBehind {

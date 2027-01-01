@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.util.Log
 import androidx.core.net.toUri
 import dev.orchard.launcher.data.ShelfBuilder.Companion.itemId
@@ -16,6 +15,7 @@ import dev.orchard.launcher.model.SettingsStore
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfSource
+import dev.orchard.launcher.model.SmartTubeState
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,15 +56,23 @@ class TvShelfSource(
     override val hasAccess: StateFlow<Boolean> = access.asStateFlow()
 
     private var observing = false
-    private var smartTubeAsked = -SMARTTUBE_EVERY_MS
     private var settling: Job? = null
+
+    private val youtube = SmartTube(context)
+    private val youtubeState = MutableStateFlow(SmartTubeState.Missing)
+    override val smartTube: StateFlow<SmartTubeState> = youtubeState.asStateFlow()
+
+    /** The home screen came up, or a retry is due: not merely some app writing its rows. */
+    @Volatile private var mayWake = false
+    @Volatile private var retries = 0
+    @Volatile private var retry: Job? = null
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
             // Apps write their rows one by one. The timer is not restarted, so a chatty app cannot starve us.
             if (settling?.isActive == true) return
             settling = scope.launch {
                 delay(SETTLE_MS)
-                refresh()
+                reads.trySend(Unit)
             }
         }
     }
@@ -87,8 +95,14 @@ class TvShelfSource(
     }
 
     override fun refresh() {
+        retries = 0
+        look()
+    }
+
+    private fun look() {
         access.value = checkAccess()
         observe()
+        mayWake = true
         reads.trySend(Unit)
     }
 
@@ -111,7 +125,7 @@ class TvShelfSource(
         try {
             val next = reader.read().copy(youtubePlayers = youtubePlayers())
             listings.value = next
-            refreshSmartTube(next)
+            wakeSmartTube(next)
         } catch (e: Exception) {
             // The provider died or was updated mid-read. What we have is still the best guess.
             Log.w("Orchard", "Could not read TV listings", e)
@@ -126,19 +140,21 @@ class TvShelfSource(
             .mapTo(HashSet()) { it.activityInfo.packageName }
     }
 
-    /**
-     * SmartTube renews its rows in the background, but Android all but stops that for an app nobody opens, and someone who
-     * watches in TizenTube never opens it. Its receiver for "the TV has started" renews them at once.
-     */
-    private fun refreshSmartTube(listings: TvListings) {
-        val publishers = listings.channels.mapTo(HashSet()) { it.packageName }
-        val smartTube = publishers.firstOrNull(YouTubeRows::isSmartTube) ?: return
-        if (publishers.containsAll(listings.youtubePlayers)) return
-        val now = SystemClock.elapsedRealtime()
-        if (now - smartTubeAsked < SMARTTUBE_EVERY_MS) return
-        smartTubeAsked = now
-        val wake = Intent("dev.orchard.launcher.REFRESH_ROWS").setClassName(smartTube, SMARTTUBE_RECEIVER).addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
-        context.sendBroadcast(wake)
+    private fun wakeSmartTube(listings: TvListings) {
+        val wake = mayWake
+        mayWake = false
+        val state = youtube.state(listings, search = wake)
+        youtubeState.value = state
+        if (!wake) return
+        youtube.wake(state)
+        // Right after the TV starts there is often no network yet, and SmartTube would only try again much later.
+        if (state != SmartTubeState.Silent || retries >= MAX_RETRIES || retry?.isActive == true) return
+        retries++
+        retry = scope.launch {
+            delay(SmartTube.RETRY_MS + SETTLE_MS)
+            retry = null
+            look()
+        }
     }
 
     private fun checkAccess() = context.checkSelfPermission(READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED
@@ -159,8 +175,7 @@ class TvShelfSource(
         const val READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
 
         private const val SETTLE_MS = 500L
-        private const val SMARTTUBE_RECEIVER = "com.liskovsoft.leanbackassistant.channels.UpdateChannelsReceiver"
-        private const val SMARTTUBE_EVERY_MS = 30 * 60_000L
+        private const val MAX_RETRIES = 5
         private const val MAX_DISMISSED = 300
     }
 }

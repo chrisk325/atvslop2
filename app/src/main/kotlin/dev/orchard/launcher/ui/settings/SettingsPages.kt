@@ -4,8 +4,13 @@ import dev.orchard.launcher.BuildConfig
 import dev.orchard.launcher.BuiltIn
 import dev.orchard.launcher.design.GlassTier
 import dev.orchard.launcher.input.SpareButtons
+import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BlurAmount
 import dev.orchard.launcher.model.GlassQuality
 import dev.orchard.launcher.model.LauncherSettings
+import dev.orchard.launcher.model.OptimizerState
+import dev.orchard.launcher.model.Place
+import dev.orchard.launcher.model.SmartTubeState
 import dev.orchard.launcher.ui.settings.SettingsAction.Open
 import dev.orchard.launcher.ui.settings.SettingsAction.Toggle
 import java.util.Locale
@@ -28,6 +33,8 @@ object SettingsPages {
         PageId.ContinueWatching -> continueWatching(facts)
         PageId.Appearance -> appearance(facts)
         PageId.Wallpaper -> wallpaper(facts)
+        PageId.BackgroundBlur -> backgroundBlur(facts)
+        PageId.Weather -> weather(facts)
         PageId.DefaultLauncher -> defaultLauncher(facts)
         PageId.Remote -> remote(facts)
         PageId.SwitcherButton -> switcherButton(facts)
@@ -232,17 +239,11 @@ object SettingsPages {
             },
             header = "Apps That Share Titles",
         )
-        val waiting = facts.apps.filter { "tizentube" in it.packageName.lowercase() && it.packageName !in facts.publishers && it.packageName !in facts.settings.mutedShelves }
-        if (facts.titlesAllowed && waiting.isNotEmpty()) sections += SettingsSection(
-            waiting.map { app ->
-                SettingsRow(
-                    "needs:${app.packageName}", app.label, Art.App(app.id),
-                    "${app.label} doesn't share its suggestions with this TV. Keep SmartTube or the YouTube app installed and signed in to your account: " +
-                        "their videos then appear here and open in ${app.label}.",
-                    value = "Needs SmartTube or YouTube",
-                )
-            },
-        )
+        val waiting = facts.apps.filter { app ->
+            val name = app.packageName.lowercase()
+            ("tizentube" in name || "smarttube" in name) && app.packageName !in facts.publishers && app.packageName !in facts.settings.mutedShelves
+        }
+        if (facts.titlesAllowed && waiting.isNotEmpty()) sections += SettingsSection(waiting.map { withoutVideos(it, facts.smartTube) })
         if (!facts.titlesAllowed) sections += SettingsSection(
             listOf(SettingsRow(
                 "adb", "Allow from a Computer", Art.Command(GRANT_TITLES),
@@ -253,6 +254,23 @@ object SettingsPages {
         return SettingsPage("Continue Watching", sections)
     }
 
+    /** A YouTube player that has nothing to show, and what would change that. */
+    private fun withoutVideos(app: AppInfo, smartTube: SmartTubeState): SettingsRow {
+        val (value, detail) = when (smartTube) {
+            SmartTubeState.NeedsLauncher -> "Needs Projectivy Launcher" to
+                "SmartTube only shares its videos on a TV that has a launcher it knows, and yours has none of them. " +
+                "Select to install Projectivy Launcher from Google Play. You never have to open it."
+            SmartTubeState.Silent -> "Waiting for SmartTube" to
+                "Orchard has asked SmartTube for its videos. If none appear within a few minutes, open SmartTube and check that you are signed in, " +
+                "and that Disable Channels Service is off in its settings, under Player and Developer Options."
+            else -> "Needs SmartTube or YouTube" to
+                "${app.label} doesn't share its suggestions with this TV. Keep SmartTube or the YouTube app installed and signed in to your account: " +
+                "their videos then appear here and open in ${app.label}."
+        }
+        val action = SettingsAction.OpenStore("com.spocky.projengmenu").takeIf { smartTube == SmartTubeState.NeedsLauncher }
+        return SettingsRow("needs:${app.packageName}", app.label, Art.App(app.id), detail, value = value, action = action)
+    }
+
     private fun appearance(facts: SettingsFacts): SettingsPage {
         val wallpaper = facts.wallpapers.firstOrNull { it.id == facts.settings.wallpaper }
         return SettingsPage(
@@ -261,12 +279,17 @@ object SettingsPages {
                 SettingsSection(listOf(
                     SettingsRow(
                         "wallpaper", "Wallpaper", Art.Picture(facts.settings.wallpaper),
-                        "The picture behind your apps, and behind apps that share no artwork.",
+                        "The picture behind your apps.",
                         value = wallpaper?.name, action = Open(PageId.Wallpaper),
                     ),
+                    SettingsRow(
+                        "blur", "Background Blur", Art.Picture(facts.settings.wallpaper, facts.settings.blur),
+                        "How soft your wallpaper is behind the top row and its titles.",
+                        value = blurName(facts.settings.blur), action = Open(PageId.BackgroundBlur),
+                    ),
                     toggle(
-                        facts, Flag.MatchArtwork, "Match Artwork to App", Art.Plate(Glyph.Match, PlateColor.Teal),
-                        "Fill the screen with artwork from the app you highlight in the top row. When off, your wallpaper always stays.",
+                        facts, Flag.MatchArtwork, "Artwork Behind Titles", Art.Plate(Glyph.Match, PlateColor.Teal),
+                        "Move up to a title and its artwork fills the screen. When off, your wallpaper always stays.",
                     ),
                 )),
                 SettingsSection(listOf(
@@ -277,6 +300,11 @@ object SettingsPages {
                     toggle(
                         facts, Flag.Clock24, "24-Hour Time", Art.Plate(Glyph.Clock24, PlateColor.Blue),
                         "Show 21:41 instead of 9:41.",
+                    ),
+                    SettingsRow(
+                        "weather", "Weather", Art.Plate(Glyph.Weather, PlateColor.Blue),
+                        "The sky and the temperature outside, in the corner across from the clock.",
+                        value = if (facts.settings.showWeather) facts.weather?.place ?: "On" else "Off", action = Open(PageId.Weather),
                     ),
                 )),
                 SettingsSection(listOf(
@@ -311,6 +339,75 @@ object SettingsPages {
         },
         start = facts.settings.wallpaper,
     )
+
+    private fun blurName(amount: Int) = if (amount == 0) "Off" else "$amount"
+
+    private fun backgroundBlur(facts: SettingsFacts) = SettingsPage(
+        title = "Background Blur",
+        sections = listOf(SettingsSection(BlurAmount.choices.map { amount ->
+            SettingsRow(
+                "$amount", blurName(amount), Art.Picture(facts.settings.wallpaper, amount),
+                when (amount) {
+                    0 -> "Your wallpaper stays sharp everywhere, also behind the rest of your apps."
+                    in 1..15 -> "A little out of focus, so titles and logos stand out and you still see the picture."
+                    in 16..35 -> "Soft shapes, with just enough left to recognize the picture."
+                    else -> "Only the colors and the light of your wallpaper."
+                },
+                checked = facts.settings.blur == amount, action = SettingsAction.Blur(amount),
+            )
+        })),
+        start = "${facts.settings.blur}",
+    )
+
+    private fun weather(facts: SettingsFacts): SettingsPage {
+        val settings = facts.settings
+        val plate = Art.Plate(Glyph.Weather, PlateColor.Blue)
+        val chosen = settings.weatherPlace
+        val here = facts.weather?.takeIf { chosen == null }?.place
+        val search = facts.cities
+        fun city(place: Place) = SettingsRow(
+            "city:${place.name}/${place.region}/${place.latitude}", place.name, plate, place.region.ifEmpty { "Show the weather for ${place.name}." },
+            checked = chosen == place, action = SettingsAction.WeatherIn(place),
+        )
+        val sections = mutableListOf(
+            SettingsSection(listOf(
+                toggle(
+                    facts, Flag.Weather, "Weather", plate,
+                    "Show the weather in the corner of the Home Screen. Weather data by Open-Meteo.com.",
+                ),
+                SettingsRow(
+                    "degrees", "Temperature", plate, "Show temperatures in degrees Celsius or Fahrenheit.",
+                    value = if (settings.usesFahrenheit) "Fahrenheit" else "Celsius", action = SettingsAction.Degrees(!settings.usesFahrenheit),
+                ),
+            )),
+            SettingsSection(
+                listOfNotNull(
+                    SettingsRow(
+                        "here", "Automatic", plate,
+                        "Orchard asks an online service (GeoJS) roughly where your internet connection is. If it gets the town wrong, choose your city below.",
+                        value = here, checked = chosen == null, action = SettingsAction.WeatherIn(null),
+                    ),
+                    chosen?.takeIf { search?.found?.contains(it) != true }?.let(::city),
+                    SettingsRow(
+                        "find", if (chosen == null) "Choose a City" else "Choose Another City", Art.Plate(Glyph.Search, PlateColor.Blue),
+                        "Type the name of your city, or its first few letters.", action = SettingsAction.FindCity,
+                    ),
+                ),
+                header = "Location",
+            ),
+        )
+        if (search != null) sections += SettingsSection(
+            search.found?.takeIf { it.isNotEmpty() }?.map(::city) ?: listOf(
+                when {
+                    search.failed -> SettingsRow("none", "No Answer", plate, "The city search can't be reached. Check your TV's internet connection, then try again.")
+                    search.found == null -> SettingsRow("none", "Searching…", plate, "Looking for “${search.text}”.")
+                    else -> SettingsRow("none", "No City Found", plate, "Nothing goes by the name of “${search.text}”. Try its first few letters, or a larger city nearby.")
+                }
+            ),
+            header = "Results for “${search.text}”",
+        )
+        return SettingsPage("Weather", sections)
+    }
 
     private fun defaultLauncher(facts: SettingsFacts): SettingsPage {
         val takeover = facts.homeServiceOn && facts.settings.homeButtonOverride
@@ -454,6 +551,7 @@ object SettingsPages {
     private fun performance(facts: SettingsFacts) = SettingsPage(
         title = "Performance",
         sections = listOf(
+            SettingsSection(listOf(optimize(facts.optimizer))),
             SettingsSection(listOf(
                 SettingsRow(
                     "glass", "Glass Quality", Art.Glass(facts.settings.glass),
@@ -482,6 +580,24 @@ object SettingsPages {
         ),
     )
 
+    private fun optimize(state: OptimizerState): SettingsRow {
+        val (value, detail) = when (state) {
+            OptimizerState.Unknown -> null to "Checking how Orchard is installed on this TV."
+            OptimizerState.Needed -> "Recommended" to
+                "Android only translates Orchard as it goes, which makes it stutter. This installs Orchard over itself once more, translated for this " +
+                "TV's processor. If Android asks, allow Orchard to install apps, then choose Update. The screen goes dark for a minute or two."
+            OptimizerState.Working -> "Preparing…" to "Choose Update if Android asks. The screen then goes dark for a minute or two until Orchard is back, with all your settings. Leave the TV on."
+            OptimizerState.Failed -> "Try Again" to
+                "Android did not install Orchard. Try once more, and allow Orchard to install apps if you are asked. It only ever installs itself."
+            OptimizerState.Refused -> "Not Yet" to
+                "Orchard was installed again, but your TV left it as it was. Android will catch up on its own while the TV is idle. You can also try once more."
+            OptimizerState.Optimized -> "Done" to "Orchard is translated for this TV's processor and runs as fast as it can."
+            OptimizerState.Unsupported -> "Automatic" to "This version of Android translates Orchard on its own, while the TV is idle."
+        }
+        val possible = state == OptimizerState.Needed || state == OptimizerState.Failed || state == OptimizerState.Refused
+        return SettingsRow("optimize", "Optimize for This TV", Art.Plate(Glyph.Bolt, PlateColor.Orange), detail, value, SettingsAction.Optimize.takeIf { possible })
+    }
+
     fun gigabytes(mb: Int): String = String.format(Locale.US, "%.1f GB", mb / 1024f)
 
     private fun glassQuality(facts: SettingsFacts): SettingsPage {
@@ -491,7 +607,7 @@ object SettingsPages {
         return SettingsPage(
             title = "Glass Quality",
             sections = listOf(SettingsSection(listOf(
-                option(GlassQuality.Auto, "Orchard starts with the best glass this TV supports and steps down if animations are not smooth."),
+                option(GlassQuality.Auto, "Orchard starts with the best glass this TV supports and picks a lighter one if animations are not smooth. The blur always stays."),
                 option(GlassQuality.Liquid, "Light bends at the edges of every panel, as if it were real glass. Needs Android 13 and a capable graphics chip."),
                 option(GlassQuality.Frosted, "Softly blurred glass without the bending. Looks great on any TV and is easy to draw."),
                 option(GlassQuality.Reduced, "Plain translucent panels with no blur, for the smallest boxes."),
@@ -525,6 +641,9 @@ object SettingsPages {
                         ),
                         SettingsRow(
                             "backdrop", "Backdrop", license, "The liquid glass effect, by Kyant0. Apache License 2.0.", value = "Apache 2.0",
+                        ),
+                        SettingsRow(
+                            "weather", "Weather Data", license, "Weather data by Open-Meteo.com, city names from GeoNames. Creative Commons Attribution 4.0.", value = "CC BY 4.0",
                         ),
                         SettingsRow(
                             "photos", "Wallpaper Photos", license,

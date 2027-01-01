@@ -58,7 +58,14 @@ data class ShelfItem(
 
 /** Full-screen artwork: a sharp image plus a small pre-blurred copy that all glass on top of it samples. */
 @Immutable
-class SceneArt(val key: String, val sharp: ImageBitmap, val blurred: ImageBitmap, val accent: Color)
+class SceneArt(
+    val key: String,
+    val sharp: ImageBitmap,
+    val blurred: ImageBitmap,
+    val accent: Color,
+    /** What takes the place of [sharp] when the grid scrolls in. */
+    val behindApps: ImageBitmap = blurred,
+)
 
 @Immutable
 class RecentApp(val appId: String, val lastUsed: Long)

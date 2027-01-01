@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.shelf
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -34,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.LauncherState
 import dev.orchard.launcher.data.LogoPainter
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.Tv
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
@@ -71,8 +71,9 @@ private class Emblem(val image: ImageBitmap, val isTile: Boolean)
 
 @Composable
 private fun AppLogo(launcher: LauncherState, app: AppInfo, modifier: Modifier, fit: Float) {
-    var emblem by remember { mutableStateOf<Emblem?>(null) }
-    val shown = remember { Animatable(0f) }
+    // Known already unless this app has never been highlighted; then its first frame has it.
+    var emblem by remember { mutableStateOf(launcher.services.artwork.cachedLogo(app)?.let { Emblem(it.image ?: app.art.tile, isTile = it.image == null) }) }
+    val shown = remember { Moving(0f) }
     LaunchedEffect(app) {
         val logo = launcher.services.artwork.logo(app)
         emblem = Emblem(logo ?: app.art.tile, isTile = logo == null)
@@ -108,8 +109,8 @@ private fun BoxScope.AccessPrompt(launcher: LauncherState, slot: Swap.Slot<Shelf
     val shelf = launcher.shelf
     val focused = shelf.entered && shelf.page === slot.value
     val pressed = focused && shelf.pressed
-    val focus = remember { Animatable(0f) }
-    val press = remember { Animatable(0f) }
+    val focus = remember { Moving(0f) }
+    val press = remember { Moving(0f) }
     LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.focusIn() else Motion.focusOut()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
 

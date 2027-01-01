@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import dev.orchard.launcher.BuiltIn
+import dev.orchard.launcher.data.CardPainter
 import dev.orchard.launcher.data.LogoPainter
 import dev.orchard.launcher.data.Picture
 import dev.orchard.launcher.design.Blur
@@ -35,7 +36,9 @@ class FakeWorld(settings: LauncherSettings = LauncherSettings(onboardingDone = t
     val recents = FakeRecents()
     val nowPlaying = FakeNowPlaying()
     val system = FakeSystem()
-    val services = LauncherServices(apps, shelf, layout, this.settings, artwork, recents, nowPlaying, system)
+    val weather = FakeWeather()
+    val optimizer = FakeOptimizer()
+    val services = LauncherServices(apps, shelf, layout, this.settings, artwork, recents, nowPlaying, system, weather, optimizer)
 
     companion object {
         const val NUVIO = "com.nuvio.tv"
@@ -167,6 +170,7 @@ class FakeShelf : ShelfSource {
     ))
     override val shelves = MutableStateFlow(listOf(nuvio, youtube, prime).associateBy { it.packageName })
     override val hasAccess = MutableStateFlow(true)
+    override val smartTube = MutableStateFlow(SmartTubeState.Missing)
     override fun refresh() {}
     override fun dismiss(item: ShelfItem) {
         shelves.value = shelves.value.mapValues { (_, c) -> c.copy(rows = c.rows.map { r -> r.copy(items = r.items.filter { it.id != item.id }) }.filter { it.items.isNotEmpty() }) }
@@ -186,6 +190,11 @@ class FakeArtwork : ArtworkLoader {
         return thumbs.getOrPut("$uri/$width/$height") { FakeArt.crop(FakeArt.scene(uri), width, height).asImageBitmap() }
     }
     override fun cachedThumbnail(uri: String, width: Int, height: Int): ImageBitmap? = thumbs["$uri/$width/$height"]
+    override suspend fun card(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap {
+        delay(latency)
+        return thumbs.getOrPut("card:$uri/$width/$height/$shaded") { CardPainter.finish(FakeArt.crop(FakeArt.scene(uri), width, height), corner.toFloat(), shaded).asImageBitmap() }
+    }
+    override fun cachedCard(uri: String, width: Int, height: Int, corner: Int, shaded: Boolean): ImageBitmap? = thumbs["card:$uri/$width/$height/$shaded"]
     override suspend fun scene(uri: String): SceneArt {
         delay(latency)
         return scenes.getOrPut(uri) { make(uri, FakeArt.scene(uri)) }
@@ -199,15 +208,18 @@ class FakeArtwork : ArtworkLoader {
         val picture = Picture.all.firstOrNull { it.wallpaper.id == id } ?: Picture.all.first()
         make("wp:$id", BitmapFactory.decodeResource(RuntimeEnvironment.getApplication().resources, picture.resource, BitmapFactory.Options().apply { inScaled = false }))
     }
-    override suspend fun softWallpaper(id: String): SceneArt {
+    override suspend fun softWallpaper(id: String, blur: Int): SceneArt {
         val sharp = wallpaper(id)
-        return scenes.getOrPut("soft:$id") {
-            SceneArt("soft:$id", Blur.backdrop(sharp.sharp.asAndroidBitmap()).asImageBitmap(), sharp.blurred, sharp.accent)
+        val key = "soft:$blur:$id"
+        return scenes.getOrPut(key) {
+            val picture = Blur.backdrop(sharp.sharp.asAndroidBitmap(), blur).asImageBitmap()
+            SceneArt(key, picture, sharp.blurred, sharp.accent, behindApps = if (blur == 0) picture else sharp.blurred)
         }
     }
     override suspend fun logo(app: AppInfo): ImageBitmap? = logos.getOrPut(app.id) {
-        FakeArt.banner(app.art.tile)?.let { LogoPainter.lift(BitmapDrawable(Resources.getSystem(), it))?.asImageBitmap() }
+        FakeArt.banner(app.art.tile)?.takeUnless { LogoPainter.belongsOnLight(app.art.tile.asAndroidBitmap()) }?.let { LogoPainter.lift(BitmapDrawable(Resources.getSystem(), it))?.asImageBitmap() }
     }
+    override fun cachedLogo(app: AppInfo) = if (app.id in logos) KnownLogo(logos[app.id]) else null
     override val wallpapers = Picture.all.map { it.wallpaper }
     private fun make(key: String, bmp: android.graphics.Bitmap) = SceneArt(key, bmp.asImageBitmap(), Blur.bake(bmp).asImageBitmap(), Color(0xFF5E7CE2))
 }
@@ -238,6 +250,7 @@ class FakeSystem : SystemActions {
     override fun openShelfItem(item: ShelfItem, app: AppInfo?) = did("title:${item.id}")
     override fun appDetails(packageName: String) { did("details:$packageName") }
     override fun uninstall(packageName: String) { did("uninstall:$packageName") }
+    override fun openStore(packageName: String) = did("store:$packageName")
     override fun isDefaultLauncher() = default
     override fun requestDefaultLauncher() = did("default")
     override fun isHomeServiceEnabled() = false
@@ -258,4 +271,20 @@ class FakeSystem : SystemActions {
     override fun networkState() = network
     override fun deviceName() = "Living Room"
     override fun playSound(sound: UiSound) { log += "sound:$sound" }
+}
+
+class FakeWeather : WeatherSource {
+    override val weather = MutableStateFlow<Weather?>(null)
+    var cities: List<Place>? = listOf(Place("Springfield", "Illinois, United States", 39.8, -89.64), Place("Springfield", "Oregon, United States", 44.05, -123.02))
+    override fun refresh() {}
+    override suspend fun search(name: String) = cities?.filter { it.name.startsWith(name) }
+}
+
+class FakeOptimizer : Optimizer {
+    override val state = MutableStateFlow(OptimizerState.Optimized)
+    override var offered = false
+    var started = 0
+    override fun markOffered() { offered = true }
+    override fun start() { started++; state.value = OptimizerState.Working }
+    override fun resumed() {}
 }

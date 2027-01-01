@@ -1,4 +1,4 @@
-Ldev/orchard/launcher/**;
-HSPLdev/orchard/launcher/**->**(**)**
-Lcom/kyant/backdrop/**;
-HSPLcom/kyant/backdrop/**->**(**)**
+# What Android compiles ahead of time. R8 has already dropped everything the launcher never uses, so all that is left is
+# worth compiling: on a slow TV every interpreted method in the middle of an animation shows.
+L**;
+HSPL**->**(**)**

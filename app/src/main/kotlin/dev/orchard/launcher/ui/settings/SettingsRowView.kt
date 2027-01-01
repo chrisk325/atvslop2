@@ -1,6 +1,5 @@
 package dev.orchard.launcher.ui.settings
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -26,6 +25,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.orchard.launcher.design.Motion
+import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.design.TileBaker
 import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.design.TvText
@@ -37,10 +37,10 @@ private const val CORNER = 16f
 /** One line of a list. Focus turns it white and lifts it slightly; everything animated is read while drawing. */
 @Composable
 fun SettingsRowView(row: SettingsRow, focused: Boolean, pressed: Boolean, width: Float, modifier: Modifier = Modifier) {
-    val focus = remember { Animatable(if (focused) 1f else 0f) }
-    val press = remember { Animatable(0f) }
-    val check = remember { Animatable(if (row.checked == true) 1f else 0f) }
-    val nudge = remember { Animatable(0f) }
+    val focus = remember { Moving(if (focused) 1f else 0f) }
+    val press = remember { Moving(0f) }
+    val check = remember { Moving(if (row.checked == true) 1f else 0f) }
+    val nudge = remember { Moving(0f) }
     LaunchedEffect(focused) { focus.animateTo(if (focused) 1f else 0f, if (focused) Motion.focusIn() else Motion.focusOut()) }
     LaunchedEffect(pressed) { press.animateTo(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release()) }
     LaunchedEffect(row.checked) { check.animateTo(if (row.checked == true) 1f else 0f, Motion.focusIn()) }

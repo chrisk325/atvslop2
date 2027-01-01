@@ -8,12 +8,14 @@ import dev.orchard.launcher.data.CoilArtworkLoader
 import dev.orchard.launcher.data.InstalledApps
 import dev.orchard.launcher.data.JsonLayoutStore
 import dev.orchard.launcher.data.JsonSettingsStore
+import dev.orchard.launcher.data.OpenMeteo
 import dev.orchard.launcher.data.RecentApps
 import dev.orchard.launcher.data.TvShelfSource
 import dev.orchard.launcher.model.LauncherServices
 import dev.orchard.launcher.system.AndroidSystemActions
 import dev.orchard.launcher.system.MediaSessionNowPlaying
 import dev.orchard.launcher.system.PerformanceGovernor
+import dev.orchard.launcher.system.SelfOptimizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -44,6 +46,8 @@ class OrchardApp : Application() {
             recents = RecentApps(this, scope, apps),
             nowPlaying = MediaSessionNowPlaying(this, scope, artwork),
             system = system,
+            weather = OpenMeteo(this, scope, settings),
+            optimizer = SelfOptimizer(this, scope).also { it.ask = system::ask },
         )
     }
 

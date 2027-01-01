@@ -61,15 +61,16 @@ class PerformanceGovernorTest {
         }
     }
 
-    @Test fun `tiers get cheaper until there is nothing left`() {
+    @Test fun `tiers get cheaper, but the blur stays`() {
         assertEquals(GlassTier.Frosted, GlassTier.Liquid.cheaper())
-        assertEquals(GlassTier.Reduced, GlassTier.Frosted.cheaper())
+        assertNull(GlassTier.Frosted.cheaper())
         assertNull(GlassTier.Reduced.cheaper())
     }
 
     @Test fun `what was learned survives a restart, binds only Auto, and is forgotten when glass is chosen by hand`() {
         val context = RuntimeEnvironment.getApplication()
-        context.getSharedPreferences("performance", 0).edit().putString("glass_limit", "Frosted").commit()
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        context.getSharedPreferences("performance", 0).edit().putString("glass_limit", "Frosted").putLong("glass_limit_installed", installed).commit()
         val settings = FakeSettings(LauncherSettings())
         val governor = PerformanceGovernor(context, CoroutineScope(Dispatchers.Unconfined + Job()), settings, lowRam = false)
         assertEquals(GlassTier.Frosted, governor.tier(GlassQuality.Auto))
@@ -79,6 +80,16 @@ class PerformanceGovernorTest {
         settings.update { it.copy(glass = GlassQuality.Auto) }
         assertEquals(GlassTier.Liquid, governor.tier(GlassQuality.Auto))
         assertNull(context.getSharedPreferences("performance", 0).getString("glass_limit", null))
+    }
+
+    @Test fun `another installation starts over`() {
+        val context = RuntimeEnvironment.getApplication()
+        // As versions before 1.2 left it, too.
+        for (at in listOf(null, 5L)) {
+            context.getSharedPreferences("performance", 0).edit().putString("glass_limit", "Reduced").apply { if (at != null) putLong("glass_limit_installed", at) }.commit()
+            val governor = PerformanceGovernor(context, CoroutineScope(Dispatchers.Unconfined + Job()), FakeSettings(LauncherSettings()), lowRam = false)
+            assertEquals(GlassTier.Liquid, governor.tier(GlassQuality.Auto))
+        }
     }
 
     @Test fun `the display is only disturbed to leave a film rate, or when it does not show`() {

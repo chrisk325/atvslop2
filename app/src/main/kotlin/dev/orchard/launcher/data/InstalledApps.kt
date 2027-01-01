@@ -42,7 +42,7 @@ class InstalledApps(
     private val context: Context,
     private val scope: CoroutineScope,
     /** Leaves a core for the UI while icons are painted. */
-    private val bakery: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(3),
+    private val bakery: CoroutineDispatcher = Quiet,
 ) : AppSource {
     /** One launcher icon. [app] is null until its tile is ready. */
     private class Slot(val id: String, val stamp: String, val packageName: String, val activity: ActivityInfo?, val isTv: Boolean, val removable: Boolean, val installedAt: Long) {
@@ -67,7 +67,7 @@ class InstalledApps(
     override val apps: StateFlow<List<AppInfo>?> = state.asStateFlow()
 
     init {
-        scope.launch(Dispatchers.Default) {
+        scope.launch(Dispatchers.IO) {
             restore()
             scan()
             for (signal in rescans) {

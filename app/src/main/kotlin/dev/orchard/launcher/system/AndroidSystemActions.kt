@@ -84,6 +84,9 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
         false
     }
 
+    /** Shows a question Android itself has for the user. */
+    fun ask(question: Intent): Boolean = start(question)
+
     private fun startFirst(intents: List<Intent>): Boolean = intents.any { start(it) }
 
     /** The launcher has already drawn the app opening; all that is left to do is dissolve into its window. */
@@ -126,6 +129,7 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
         startFirst(SystemScreens.uninstall(packageName))
     }
 
+    override fun openStore(packageName: String): Boolean = startFirst(SystemScreens.store(packageName))
     override fun openSystemSettings(): Boolean = startFirst(SystemScreens.all)
     override fun openWifiSettings(): Boolean = startFirst(SystemScreens.wifi)
     override fun openBluetoothSettings(): Boolean = startFirst(SystemScreens.bluetooth)

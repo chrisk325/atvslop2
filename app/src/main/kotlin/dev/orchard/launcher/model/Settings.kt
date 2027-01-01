@@ -1,7 +1,15 @@
 package dev.orchard.launcher.model
 
 import androidx.compose.runtime.Immutable
+import java.util.Locale
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.jsonPrimitive
 
 enum class GlassQuality {
     /** Liquid where the GPU and Android version can take it, Frosted elsewhere. */
@@ -17,15 +25,42 @@ enum class GlassQuality {
     Reduced,
 }
 
+/** How far out of focus the wallpaper is behind the Dock: 0 is sharp, behind the apps as well. */
+object BlurAmount {
+    const val MOST = 50
+    const val STEP = 5
+    const val DEFAULT = 10
+    val choices = (0..MOST step STEP).toList()
+}
+
+/** Until version 1.2 there were four blurs, each with a name. */
+private object BlurSerializer : KSerializer<Int> {
+    override val descriptor = PrimitiveSerialDescriptor("Blur", PrimitiveKind.INT)
+    override fun serialize(encoder: Encoder, value: Int) = encoder.encodeInt(value)
+    override fun deserialize(decoder: Decoder): Int {
+        val stored = (decoder as? JsonDecoder)?.decodeJsonElement()?.jsonPrimitive?.content ?: return decoder.decodeInt()
+        val amount = when (stored) {
+            "Off" -> 0
+            "Medium" -> 20
+            "Strong" -> 50
+            else -> stored.toIntOrNull() ?: BlurAmount.DEFAULT
+        }
+        return amount.coerceIn(0, BlurAmount.MOST) / BlurAmount.STEP * BlurAmount.STEP
+    }
+}
+
 @Immutable
 @Serializable
 data class LauncherSettings(
     /** 5 matches Apple TV; 6 gives smaller icons. Also the Dock's capacity. */
     val columns: Int = 5,
     val glass: GlassQuality = GlassQuality.Auto,
-    /** Id of a built-in wallpaper, shown behind the grid and for apps without artwork. */
+    /** Id of a built-in wallpaper. */
     val wallpaper: String = "dusk",
-    /** Follow the highlighted app's artwork instead of always showing [wallpaper]. */
+    /** One of [BlurAmount.choices]. */
+    @Serializable(with = BlurSerializer::class)
+    val blur: Int = BlurAmount.DEFAULT,
+    /** Fill the screen with a title's artwork while it is focused, instead of always showing [wallpaper]. */
     val dynamicBackground: Boolean = true,
     val showContinueWatching: Boolean = true,
     /** Show other titles an app publishes (its Android TV channels) below Continue Watching. */
@@ -34,6 +69,11 @@ data class LauncherSettings(
     val mutedShelves: Set<String> = emptySet(),
     val showClock: Boolean = true,
     val clock24h: Boolean = false,
+    val showWeather: Boolean = true,
+    /** Where to look at the sky; null = where the TV appears to be. */
+    val weatherPlace: Place? = null,
+    /** Null = as is usual where the TV's language is spoken. */
+    val fahrenheit: Boolean? = null,
     val iconTilt: Boolean = true,
     val reduceMotion: Boolean = false,
     val navigationSounds: Boolean = true,
@@ -46,4 +86,6 @@ data class LauncherSettings(
     /** Key code of the remote button that opens the App Switcher; 0 = none. */
     val switcherButton: Int = 0,
     val onboardingDone: Boolean = false,
-)
+) {
+    val usesFahrenheit: Boolean get() = fahrenheit ?: Locale.getDefault().prefersFahrenheit()
+}
