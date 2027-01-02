@@ -19,15 +19,16 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.orchard.launcher.design.TvColors
 import dev.orchard.launcher.model.BluetoothState
 import dev.orchard.launcher.model.SoundState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** A one-colour icon on a 32 x 32 grid, in the manner of SF Symbols: rounded [lines] of one weight, plus [solid] areas. */
+/** An icon on a 32 x 32 grid, in the manner of SF Symbols: rounded [lines] of one weight, plus [solid] areas, and a green light if it is [lit]. */
 @Immutable
-internal class Glyph(lines: String = "", solid: String = "", private val mirrored: Boolean = false) {
+internal class Glyph(lines: String = "", solid: String = "", private val mirrored: Boolean = false, private val lit: Boolean = false) {
     private val linePath by lazy(LazyThreadSafetyMode.NONE) { parse(lines) }
     private val solidPath by lazy(LazyThreadSafetyMode.NONE) { parse(solid) }
 
@@ -38,6 +39,7 @@ internal class Glyph(lines: String = "", solid: String = "", private val mirrore
     fun DrawScope.paint(color: Color) = scale(size.minDimension / GRID, Offset.Zero) {
         drawPath(linePath, color, style = LineStyle)
         drawPath(solidPath, color)
+        if (lit) drawCircle(TvColors.Green, 4.4f, Offset(27f, 5.4f))
     }
 
     companion object {
@@ -87,8 +89,8 @@ internal object Glyphs {
     private const val RUNE = "M9.5 10.4 L22 21.3 L16 26.8 V5.2 L22 10.7 L9.5 21.6 "
     val Bluetooth = Glyph(RUNE)
 
-    /** Something is connected: a dot on either side. */
-    val BluetoothConnected = Glyph(RUNE, dot(5.6f, 16f, 2.4f) + dot(26.4f, 16f, 2.4f))
+    /** Something is connected. */
+    val BluetoothConnected = Glyph(RUNE, lit = true)
 
     /** One of its own strokes grows into the line that crosses it out. */
     val BluetoothOff = Glyph("M4.6 6.1 L27.2 25.8 M9.5 21.6 L16 16 V26.8 L21.6 21.6 M16 10.4 V5.2 L22 10.7 L19.2 13.1")
