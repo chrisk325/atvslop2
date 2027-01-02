@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.orchard.launcher.model.BluetoothState
+import dev.orchard.launcher.model.SoundState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -82,11 +84,17 @@ internal object Glyphs {
     val Wifi = Glyph(WAVES, dot(16f, 25.6f, 1.9f))
     val WifiOff = Glyph(WAVES + "M6.4 5.4 L25.6 27.4")
     val Ethernet = Glyph(box(4.5f, 5.5f, 23f, 21f, 5f), "M10.2 21.6 V15.4 H12.7 V12.2 H19.3 V15.4 H21.8 V21.6 Z")
-    val Bluetooth = Glyph("M9.5 10.4 L22 21.3 L16 26.8 V5.2 L22 10.7 L9.5 21.6")
-    val Sound = Glyph(
-        "M20.6 12.4 A5.2 5.2 0 0 1 20.6 19.6 M24 8.8 A10.4 10.4 0 0 1 24 23.2",
-        "M4.4 13.2 A1.7 1.7 0 0 1 6.1 11.5 H9.6 L14.9 6.9 A1.1 1.1 0 0 1 16.7 7.7 V24.3 A1.1 1.1 0 0 1 14.9 25.1 L9.6 20.5 H6.1 A1.7 1.7 0 0 1 4.4 18.8 Z",
-    )
+    private const val RUNE = "M9.5 10.4 L22 21.3 L16 26.8 V5.2 L22 10.7 L9.5 21.6 "
+    val Bluetooth = Glyph(RUNE)
+
+    /** Something is connected: a dot on either side. */
+    val BluetoothConnected = Glyph(RUNE, dot(5.6f, 16f, 2.4f) + dot(26.4f, 16f, 2.4f))
+
+    /** One of its own strokes grows into the line that crosses it out. */
+    val BluetoothOff = Glyph("M4.6 6.1 L27.2 25.8 M9.5 21.6 L16 16 V26.8 L21.6 21.6 M16 10.4 V5.2 L22 10.7 L19.2 13.1")
+    private const val SPEAKER = "M4.4 13.2 A1.7 1.7 0 0 1 6.1 11.5 H9.6 L14.9 6.9 A1.1 1.1 0 0 1 16.7 7.7 V24.3 A1.1 1.1 0 0 1 14.9 25.1 L9.6 20.5 H6.1 A1.7 1.7 0 0 1 4.4 18.8 Z"
+    val Sound = Glyph("M20.6 12.4 A5.2 5.2 0 0 1 20.6 19.6 M24 8.8 A10.4 10.4 0 0 1 24 23.2", SPEAKER)
+    val Muted = Glyph("M21.2 12.4 L28.4 19.6 M28.4 12.4 L21.2 19.6", SPEAKER)
     val Search = Glyph(ring(14f, 14f, 8.6f) + "M20.4 20.4 L27 27")
     val Screensaver = Glyph(box(4f, 6f, 24f, 16.6f, 4.2f) + "M12 26.6 H20 M8.4 18.4 L12.8 13.2 L16.4 17.2 L19 14.6 L23.6 18.4")
     val Settings = Glyph(gear() + ring(16f, 16f, 4.2f))
@@ -101,6 +109,10 @@ internal object Glyphs {
     val Move = Glyph("M16 4.6 V27.4 M4.6 16 H27.4 M12.4 8 L16 4.4 L19.6 8 M12.4 24 L16 27.6 L19.6 24 M8 12.4 L4.4 16 L8 19.6 M24 12.4 L27.6 16 L24 19.6")
     val Add = Glyph(ring(16f, 16f, 11.5f) + "M16 11 V21 M11 16 H21")
     val Style = Glyph("M16 4.6 A11.4 11.4 0 1 0 16 27.4 A11.4 11.4 0 1 0 16 4.6 Z", "M16 4.6 A11.4 11.4 0 0 1 16 27.4 Z")
+
+    /** Bluetooth and sound look different depending on how things stand. */
+    fun of(bluetooth: BluetoothState): Glyph = if (!bluetooth.on) BluetoothOff else if (bluetooth.connected) BluetoothConnected else Bluetooth
+    fun of(sound: SoundState): Glyph = if (sound.muted) Muted else Sound
 
     private fun box(x: Float, y: Float, w: Float, h: Float, r: Float) =
         "M${x + r} $y H${x + w - r} A$r $r 0 0 1 ${x + w} ${y + r} V${y + h - r} A$r $r 0 0 1 ${x + w - r} ${y + h} H${x + r} A$r $r 0 0 1 $x ${y + h - r} V${y + r} A$r $r 0 0 1 ${x + r} $y Z "

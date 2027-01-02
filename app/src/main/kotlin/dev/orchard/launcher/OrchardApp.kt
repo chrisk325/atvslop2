@@ -11,6 +11,7 @@ import dev.orchard.launcher.data.JsonSettingsStore
 import dev.orchard.launcher.data.OpenMeteo
 import dev.orchard.launcher.data.RecentApps
 import dev.orchard.launcher.data.TvShelfSource
+import dev.orchard.launcher.data.YouTubeSearch
 import dev.orchard.launcher.model.LauncherServices
 import dev.orchard.launcher.system.AndroidSystemActions
 import dev.orchard.launcher.system.MediaSessionNowPlaying
@@ -36,7 +37,7 @@ class OrchardApp : Application() {
         val layout = JsonLayoutStore(this, scope, apps, settings)
         val shelf = TvShelfSource(this, scope, settings)
         val artwork = CoilArtworkLoader(this)
-        system = AndroidSystemActions(this, shelf, settings)
+        system = AndroidSystemActions(this, scope, shelf, settings)
         LauncherServices(
             apps = apps,
             shelf = shelf,
@@ -48,6 +49,7 @@ class OrchardApp : Application() {
             system = system,
             weather = OpenMeteo(this, scope, settings),
             optimizer = SelfOptimizer(this, scope).also { it.ask = system::ask },
+            videos = YouTubeSearch(this),
         )
     }
 

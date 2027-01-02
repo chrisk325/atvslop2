@@ -55,7 +55,7 @@ class ShelfStateTest {
 
     private fun test(block: suspend TestScope.() -> Unit) = runTest {
         val services = with(world.services) {
-            LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system, weather, optimizer)
+            LauncherServices(apps, shelf, layout, settings, CountingArtwork(artwork), recents, nowPlaying, system, weather, optimizer, videos)
         }
         launcher = LauncherState(services, backgroundScope + TestMonotonicFrameClock(backgroundScope))
         runCurrent()

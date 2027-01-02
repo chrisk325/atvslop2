@@ -50,7 +50,7 @@ fun LaunchZoom(launcher: LauncherState) {
         val tile = remember { app?.let(launcher::face)?.let { if (fromCard) ZoomPicture(it) else picture } }
         val splash = remember { ShaderBrush(LinearGradientShader(Offset.Zero, Offset(0f, Tv.CanvasHeight * 1.05f), listOf(source.accent, source.accentDeep))) }
         val gloss = remember { Gloss(Size(Tv.CanvasWidth, Tv.CanvasWidth * source.rect.height / source.rect.width)) }
-        val icon = remember { app?.let(launcher::face) ?: launcher.iconOfTitle(source.key) }
+        val icon = remember { app?.let(launcher::face) ?: source.icon }
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 val progress = launcher.launchProgress.value
@@ -79,9 +79,6 @@ fun LaunchZoom(launcher: LauncherState) {
 
 /** How much smaller FocusTile gets while Select is held. */
 internal const val PRESS_DEPTH = 0.07f
-
-private fun LauncherState.iconOfTitle(id: String): ImageBitmap? =
-    shelves.values.firstOrNull { content -> content.rows.any { row -> row.items.any { it.id == id } } }?.let { appForPackage(it.packageName)?.let(::face) }
 
 /** An image used as a paint, so it can fill any rounded rectangle at any zoom without a clip. */
 private class ZoomPicture(image: ImageBitmap) {

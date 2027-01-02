@@ -116,6 +116,10 @@ internal class BarState(private val launcher: LauncherState, private val prism: 
         private set
     var time by mutableStateOf<LocalTime?>(null)
     var network by mutableStateOf(NetworkState.Wifi)
+    var sound by mutableStateOf(services.system.sound.value)
+        private set
+    var bluetooth by mutableStateOf(services.system.bluetooth.value)
+        private set
     var memory by mutableStateOf<Pair<Int, Int>?>(null)
     var freed by mutableStateOf<Int?>(null)
         private set
@@ -135,6 +139,8 @@ internal class BarState(private val launcher: LauncherState, private val prism: 
     suspend fun follow(): Unit = coroutineScope {
         launch { services.nowPlaying.nowPlaying.collect { playing = it } }
         launch { services.weather.weather.collect { weather = it } }
+        launch { services.system.sound.collect { sound = it } }
+        launch { services.system.bluetooth.collect { bluetooth = it } }
         snapshotFlow { shown.map { it.item } }.collect { items ->
             for ((item, cell) in cells) {
                 val to = if (item in items) 1f else 0f
@@ -224,7 +230,7 @@ internal class BarState(private val launcher: LauncherState, private val prism: 
         when (item) {
             BarItem.Home -> prism.goHome()
             BarItem.AllApps -> if (prism.sheetOpen) prism.enterPage() else prism.openSheet()
-            BarItem.Search -> if (!system.openSearch()) system.startAssistant()
+            BarItem.Search -> launcher.open(Overlay.Search)
             BarItem.Assistant -> system.startAssistant()
             BarItem.Recents -> launcher.open(Overlay.Switcher)
             BarItem.NowPlaying -> services.nowPlaying.playPause()
@@ -405,8 +411,8 @@ private fun faceOf(launcher: LauncherState, bar: BarState, item: BarItem): BarFa
         NetworkState.Ethernet -> BarFace(Glyphs.Ethernet, more = "Ethernet Connected")
         NetworkState.Offline -> BarFace(Glyphs.WifiOff, more = "No Internet Connection")
     }
-    BarItem.Bluetooth -> BarFace(Glyphs.Bluetooth, more = "Bluetooth")
-    BarItem.Sound -> BarFace(Glyphs.Sound, more = "Sound")
+    BarItem.Bluetooth -> bar.bluetooth.let { BarFace(Glyphs.of(it), more = it.names ?: if (it.on) "Not Connected" else "Bluetooth Is Off") }
+    BarItem.Sound -> bar.sound.let { BarFace(Glyphs.of(it), more = if (it.muted) "Muted" else "Sound") }
     BarItem.Display -> BarFace(Glyphs.Display, more = "Display")
     BarItem.Memory -> BarFace(Glyphs.Memory, bar.memory?.let { (used, total) -> if (total > 0) "${used * 100 / total}%" else null }, bar.freed?.let { "$it MB Freed" } ?: "Free Up Memory")
     BarItem.SleepTimer -> launcher.sleepTimer.let { timer -> BarFace(Glyphs.Timer, if (timer.minutes == 0) null else "${timer.left} min", if (timer.minutes == 0) "Sleep Timer" else "Until Sleep") }

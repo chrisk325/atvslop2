@@ -153,7 +153,7 @@ class ControlCenterState(val launcher: LauncherState, val entry: OverlayEntry) :
             Control.Network -> leave { system.openWifiSettings() }
             Control.Bluetooth -> leave { system.openBluetoothSettings() }
             Control.Sound -> leave { system.openSoundSettings() }
-            Control.Search -> leave { if (!system.openSearch()) system.startAssistant() }
+            Control.Search -> leave { launcher.open(Overlay.Search) }
             Control.Screensaver -> leave { launcher.open(Overlay.Screensaver) }
             Control.Settings -> leave { launcher.open(Overlay.Settings(anchor = null)) }
             Control.Timer -> timerMenu = MenuStack(timerPage())
@@ -306,6 +306,8 @@ private fun Header(state: ControlCenterState) {
 @Composable
 private fun Actions(state: ControlCenterState) {
     val timer = state.launcher.sleepTimer
+    val bluetooth by state.launcher.services.system.bluetooth.collectAsState()
+    val sound by state.launcher.services.system.sound.collectAsState()
     val (networkGlyph, networkName) = when (state.network) {
         NetworkState.Wifi -> Glyphs.Wifi to "Wi-Fi"
         NetworkState.Ethernet -> Glyphs.Ethernet to "Ethernet"
@@ -317,8 +319,12 @@ private fun Actions(state: ControlCenterState) {
         if (state.network == NetworkState.Offline) "Not Connected" else "Connected",
         if (state.network == NetworkState.Offline) TvColors.FillStrong else TvColors.Blue,
     )
-    WideButton(state, Control.Bluetooth, Glyphs.Bluetooth, "Bluetooth", null, TvColors.Blue)
-    WideButton(state, Control.Sound, Glyphs.Sound, "Sound", null, TvColors.FillStrong)
+    WideButton(
+        state, Control.Bluetooth, Glyphs.of(bluetooth), "Bluetooth",
+        bluetooth.names ?: if (bluetooth.on) "Not Connected" else "Off",
+        if (bluetooth.connected) TvColors.Blue else TvColors.FillStrong,
+    )
+    WideButton(state, Control.Sound, Glyphs.of(sound), "Sound", if (sound.muted) "Muted" else null, TvColors.FillStrong)
     RoundButton(state, Control.Search, Glyphs.Search, "Search")
     RoundButton(state, Control.Screensaver, Glyphs.Screensaver, "Screen Saver")
     RoundButton(state, Control.Timer, Glyphs.Timer, if (timer.minutes == 0) "Sleep Timer" else "${timer.left} min", active = timer.minutes != 0)

@@ -50,6 +50,8 @@ import dev.orchard.launcher.ui.prism.PrismMenu
 import dev.orchard.launcher.ui.prism.PrismMetrics
 import dev.orchard.launcher.ui.prism.PrismPanel
 import dev.orchard.launcher.ui.prism.PrismPanelState
+import dev.orchard.launcher.ui.search.SearchScreen
+import dev.orchard.launcher.ui.search.SearchState
 import dev.orchard.launcher.ui.settings.SettingsScreen
 import dev.orchard.launcher.ui.settings.SettingsState
 import kotlinx.coroutines.launch
@@ -151,6 +153,7 @@ private fun OverlayLayer(launcher: LauncherState, entry: OverlayEntry, grabber: 
                 is SwitcherState -> Switcher(state)
                 is ControlCenterState -> ControlCenter(state)
                 is PrismPanelState -> PrismPanel(state)
+                is SearchState -> SearchScreen(state)
                 is SettingsState -> SettingsScreen(state)
                 is OnboardingState -> OnboardingScreen(state)
                 is ScreensaverState -> Screensaver(state)

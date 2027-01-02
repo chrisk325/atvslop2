@@ -1,11 +1,11 @@
 package dev.orchard.launcher.system
 
-import android.app.SearchManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.net.toUri
+import dev.orchard.launcher.model.PLAY_STORE
 
 /**
  * Where Android keeps each screen we send people to. TV firmware leaves many of them out or hides them under a name of
@@ -15,7 +15,7 @@ object SystemScreens {
     private const val TV_SETTINGS = "com.android.tv.settings"
     private const val KATNISS = "com.google.android.katniss"
 
-    /** Tells the TV search app to open with its keyboard (2) or listening (1). */
+    /** Tells the TV search app to open listening (1) instead of with its keyboard (2). */
     private const val SEARCH_TYPE = "search_type"
 
     private val settings = Intent(Settings.ACTION_SETTINGS)
@@ -72,14 +72,6 @@ object SystemScreens {
         Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
     )
 
-    val search get() = listOf(
-        Intent(Intent.ACTION_ASSIST).setPackage(KATNISS).putExtra(SEARCH_TYPE, 2),
-        Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH).setPackage(KATNISS),
-        Intent(SearchManager.INTENT_ACTION_GLOBAL_SEARCH),
-        Intent(Intent.ACTION_WEB_SEARCH).setPackage("com.google.android.googlequicksearchbox"),
-        Intent(Intent.ACTION_ASSIST).putExtra(SEARCH_TYPE, 2),
-    )
-
     val assistant get() = listOf(
         Intent(Intent.ACTION_ASSIST).setPackage(KATNISS).putExtra(SEARCH_TYPE, 1),
         Intent("android.intent.action.VOICE_ASSIST"),
@@ -95,6 +87,11 @@ object SystemScreens {
 
     fun store(packageName: String) = listOf("market://details?id=$packageName", "https://play.google.com/store/apps/details?id=$packageName")
         .map { Intent(Intent.ACTION_VIEW, it.toUri()) }
+
+    fun storeSearch(words: String): List<Intent> {
+        val search = Intent(Intent.ACTION_VIEW, "market://search?q=${Uri.encode(words)}&c=apps".toUri())
+        return listOf(Intent(search).setPackage(PLAY_STORE), search)
+    }
 
     fun uninstall(packageName: String) = listOf(Intent(Intent.ACTION_DELETE, packageUri(packageName))) + appDetails(packageName)
 }

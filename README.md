@@ -14,7 +14,9 @@ Switch under **Settings → Interface**. Apps, folders, Dock and settings are sh
 - **One feed**: Continue Watching from every app in one row, last watched first, then what each app recommends. NuvioTV's titles and
   TizenTube's recommendations come in the way described [below](#where-continue-watching-comes-from).
 - **Apps page** with favorites, all apps and folders; hold Select and choose *Rearrange* to move them around.
-- **Control Panel**: volume, network, Bluetooth, sound, display, recent apps, wallpaper, sleep timer, memory and what is playing.
+- **Search** with its own keyboard, in both looks: your apps, titles they have published, and YouTube videos, which open in TizenTube, or else in
+  SmartTube or another YouTube app. The last icon looks up the same words in the Play Store. What you type goes to YouTube; no account is used.
+- **Control Panel**: volume, network, Bluetooth with the name of what is connected, sound, display, recent apps, wallpaper, sleep timer, memory and what is playing.
 - **Recent Apps** come up on a tray from the bottom.
 - **Accent color** for the light around what you highlight, or taken from the artwork.
 

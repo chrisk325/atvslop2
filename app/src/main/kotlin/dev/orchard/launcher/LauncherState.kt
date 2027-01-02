@@ -43,6 +43,7 @@ import dev.orchard.launcher.ui.overlay.SleepTimer
 import dev.orchard.launcher.ui.overlay.SwitcherState
 import dev.orchard.launcher.ui.prism.PrismPanelState
 import dev.orchard.launcher.ui.prism.PrismState
+import dev.orchard.launcher.ui.search.SearchState
 import dev.orchard.launcher.ui.settings.PageId
 import dev.orchard.launcher.ui.settings.SettingsState
 import dev.orchard.launcher.ui.shelf.ShelfState
@@ -87,6 +88,10 @@ sealed interface Overlay {
         override val backdrop get() = OverlayBackdrop.Blur
     }
     data object Switcher : Overlay {
+        override val backdrop get() = OverlayBackdrop.Blur
+    }
+    /** Finds apps, titles and YouTube videos. */
+    data object Search : Overlay {
         override val backdrop get() = OverlayBackdrop.Blur
     }
     data object ControlCenter : Overlay {
@@ -142,6 +147,9 @@ class LaunchSource(
     val pressed: Float = 0f,
     /** [image] has its round corners painted in. */
     val rounded: Boolean = false,
+
+    /** Shown once [image] has filled the screen. */
+    val icon: ImageBitmap? = null,
 )
 
 /** The launcher's single source of truth. UI state holders hang off it and talk to each other through it. */
@@ -254,6 +262,7 @@ class LauncherState(
             is Overlay.Folder -> FolderState(this, entry, overlay)
             Overlay.Switcher -> SwitcherState(this, entry)
             Overlay.ControlCenter -> if (settings.prism) PrismPanelState(this, entry) else ControlCenterState(this, entry)
+            Overlay.Search -> SearchState(this, entry)
             is Overlay.Settings -> SettingsState(this, entry, overlay)
             Overlay.Onboarding -> OnboardingState(this, entry)
             Overlay.Optimize -> OnboardingState(this, entry, listOf(OnboardingStep.Speed))
@@ -292,14 +301,17 @@ class LauncherState(
 
     // region Leaving and coming back
 
-    /** Opens an app out of the tile at [from] (canvas px), or out of any other [image] of it. */
-    fun launch(app: AppInfo, from: Rect, image: ImageBitmap = face(app), corner: Float = from.height * shape.corner, pressed: Float = 0f) {
+    /** Opens an app out of the tile at [from] (canvas px), or out of any other [image] of it. [start] may lead to a certain place in it. */
+    fun launch(
+        app: AppInfo, from: Rect, image: ImageBitmap = face(app), corner: Float = from.height * shape.corner, pressed: Float = 0f,
+        start: () -> Boolean = { services.system.launchApp(app) },
+    ) {
         if (app.id == BuiltIn.Settings) {
             open(Overlay.Settings(from))
             return
         }
         depart(LaunchSource(app.id, image, from, corner, app.art.accent, app.art.accentDeep, pressed)) {
-            services.system.launchApp(app).also { if (it) services.recents.record(app.id) }
+            start().also { if (it) services.recents.record(app.id) }
         }
     }
 
@@ -307,7 +319,7 @@ class LauncherState(
     fun openTitle(item: ShelfItem, art: ImageBitmap?, from: Rect, corner: Float, pressed: Float = 0f, rounded: Boolean = false) {
         val app = appForPackage(item.packageName)
         val accent = app?.art?.accent ?: Color.DarkGray
-        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black, pressed, rounded)) {
+        depart(LaunchSource(item.id, art, from, corner, accent, app?.art?.accentDeep ?: Color.Black, pressed, rounded, app?.let(::face))) {
             services.system.openShelfItem(item, app).also { if (it && app != null) services.recents.record(app.id) }
         }
     }
@@ -350,6 +362,15 @@ class LauncherState(
         launchJob = scope.launch { comeBack() }
     }
 
+    /** Letters from a real keyboard, or the numbers of a remote, go straight into an open search; null deletes one. False if there is none. */
+    fun type(text: String?): Boolean {
+        val search = topOverlay?.state as? SearchState ?: return false
+        if (launchSource != null) return false
+        lastInput = SystemClock.uptimeMillis()
+        if (text == null) search.delete() else search.type(text)
+        return true
+    }
+
     fun onPause() {
         resumed = false
         if (launchSource != null) away = true
@@ -359,12 +380,16 @@ class LauncherState(
         resumed = true
         lastInput = SystemClock.uptimeMillis()
         services.shelf.refresh()
+        services.system.refresh()
         if (away) {
             away = false
             launchJob?.cancel()
             launchJob = scope.launch { comeBack() }
         }
     }
+
+    /** The Home button in another app. A search stays open for the next result, but not for someone who wants to go Home. */
+    fun onHomeFromApp() = overlays.forEach { if (it.overlay == Overlay.Search) it.closing = true }
 
     /** The Home button while the launcher is in front: back out one level at a time; twice quickly = App Switcher. */
     fun onHomePressed() {

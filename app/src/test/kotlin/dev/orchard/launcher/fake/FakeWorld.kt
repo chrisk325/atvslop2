@@ -38,7 +38,8 @@ class FakeWorld(settings: LauncherSettings = LauncherSettings(look = Look.Classi
     val system = FakeSystem()
     val weather = FakeWeather()
     val optimizer = FakeOptimizer()
-    val services = LauncherServices(apps, shelf, layout, this.settings, artwork, recents, nowPlaying, system, weather, optimizer)
+    val videos = FakeVideos()
+    val services = LauncherServices(apps, shelf, layout, this.settings, artwork, recents, nowPlaying, system, weather, optimizer, videos)
 
     companion object {
         const val NUVIO = "com.nuvio.tv"
@@ -252,6 +253,7 @@ class FakeSystem : SystemActions {
     override fun appDetails(packageName: String) { did("details:$packageName") }
     override fun uninstall(packageName: String) { did("uninstall:$packageName") }
     override fun openStore(packageName: String) = did("store:$packageName")
+    override fun searchStore(words: String) = did("find:$words")
     override fun isDefaultLauncher() = default
     override fun requestDefaultLauncher() = did("default")
     override fun isHomeServiceEnabled() = false
@@ -263,14 +265,17 @@ class FakeSystem : SystemActions {
     override fun openBluetoothSettings() = did("bluetooth")
     override fun openSoundSettings() = did("sound")
     override fun openDisplaySettings() = did("display")
-    override fun openSearch() = did("search")
     override fun startAssistant() = did("assistant")
     override fun sleep() = did("sleep")
     override fun openPowerMenu() = did("power")
     override fun memory() = 1740 to 2914
-    var loudness: Float? = 0.4f
-    override fun volume() = loudness
-    override fun changeVolume(step: Int): Float? { loudness = loudness?.let { (it + step * 0.1f).coerceIn(0f, 1f) }; return loudness }
+    override val sound = MutableStateFlow(SoundState(0.4f))
+    override val bluetooth = MutableStateFlow(BluetoothState())
+    override fun refresh() {}
+    override fun changeVolume(step: Int): Float? {
+        sound.value = sound.value.copy(level = sound.value.level?.let { (it + step * 0.1f).coerceIn(0f, 1f) })
+        return sound.value.level
+    }
     override fun freeMemory(): Int { did("free"); return 312 }
     override fun networkState() = network
     override fun deviceName() = "Living Room"
@@ -291,4 +296,13 @@ class FakeOptimizer : Optimizer {
     override fun markOffered() { offered = true }
     override fun start() { started++; state.value = OptimizerState.Working }
     override fun resumed() {}
+}
+
+/** Knows a few videos, and who plays them. */
+class FakeVideos : VideoSearch {
+    val asked = mutableListOf<String>()
+    var found: List<FoundVideo>? = (1..9).map { FoundVideo("video-${it}xxxx", "How Volcanoes Work, Part $it", "Deep Field", "${it}2K views", "$it years ago", "1$it:0$it") }
+    var playing = setOf("com.google.android.youtube.tv")
+    override suspend fun find(query: String): List<FoundVideo>? { asked += query; return found }
+    override suspend fun players() = playing
 }

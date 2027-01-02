@@ -89,20 +89,26 @@ private fun FeedRowView(launcher: LauncherState, row: FeedRow) {
                 }
                 ready = Int.MAX_VALUE
             }
-            row.composed.take(ready).forEach { card -> key(card) { FeedCard(launcher, row, card) } }
+            row.composed.take(ready).forEach { card ->
+                key(card) {
+                    val focused = { prism.focusedCard === card }
+                    FeedCard(launcher, card, focused, pressed = { focused() && prism.pressed })
+                }
+            }
         }
     }
 }
 
+/** A title: its artwork [tall] points high, and below it what it is called and who it is from. */
 @Composable
-private fun FeedCard(launcher: LauncherState, row: FeedRow, card: CardState) {
+internal fun FeedCard(launcher: LauncherState, card: CardState, focused: () -> Boolean, pressed: () -> Boolean, tall: Float = PrismMetrics.CARD_HEIGHT) {
     val prism = launcher.prism
     val item = card.item
     val width = card.width.dp
-    val height = PrismMetrics.CARD_HEIGHT.dp
+    val height = tall.dp
     val artwork = launcher.services.artwork
     val density = LocalDensity.current.density
-    val cut = remember(card.width, density) { CardCut(card.width, PrismMetrics.CARD_HEIGHT, density, shaded = false, corner = PrismMetrics.CARD_CORNER) }
+    val cut = remember(card.width, tall, density) { CardCut(card.width, tall, density, shaded = false, corner = PrismMetrics.CARD_CORNER) }
     val loaded = remember(item.artUri, cut) { card.peek(artwork, cut) }
     if (!loaded) LaunchedEffect(item.artUri, cut) { card.load(artwork, cut, settled = { true }) }
     DisposableEffect(card) { onDispose { card.release() } }
@@ -113,7 +119,6 @@ private fun FeedCard(launcher: LauncherState, row: FeedRow, card: CardState) {
     val about = remember(typesetter, item, room) { item.about()?.let { typesetter.line(it, TvType.Caption2, room) } }
     // In the corner, as on YouTube: how long it is, or how much is left of it.
     val chip = remember(typesetter, item) { if (item.isLive) typesetter.line("LIVE", ChipStyle, 200f) else item.length()?.let { typesetter.line(it, ChipStyle, 220f) } }
-    val focused = { prism.focusedCard === card }
 
     Box(
         Modifier
@@ -130,7 +135,7 @@ private fun FeedCard(launcher: LauncherState, row: FeedRow, card: CardState) {
         FocusTile(
             focused = focused, width = width, height = height, corner = PrismMetrics.CARD_CORNER.dp,
             description = remember(item) { listOfNotNull(item.title, item.subtitle, item.remaining).joinToString(", ") },
-            pressed = { focused() && prism.pressed }, focusScale = PrismMetrics.CARD_SCALE, motion = card.motion,
+            pressed = pressed, focusScale = PrismMetrics.CARD_SCALE, motion = card.motion,
         ) {
             val round = CornerRadius(PrismMetrics.CARD_CORNER.dp.toPx())
             val reveal = card.reveal.value
@@ -158,7 +163,7 @@ private fun FeedCard(launcher: LauncherState, row: FeedRow, card: CardState) {
                 val focus = card.motion.focus.value
                 compositingStrategy = CompositingStrategy.ModulateAlpha
                 alpha = lerp(0.74f, 1f, focus.coerceIn(0f, 1f))
-                translationY = focus * PrismMetrics.CARD_HEIGHT * (PrismMetrics.CARD_SCALE - 1f) / 2f * density
+                translationY = focus * tall * (PrismMetrics.CARD_SCALE - 1f) / 2f * density
             }.drawBehind {
                 val side = AVATAR.dp.toPx()
                 val x = if (card.width > 200f) side + 14.dp.toPx() else 0f

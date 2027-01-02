@@ -135,8 +135,9 @@ class PrismPanelState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
         private set
     var freed by mutableStateOf<Int?>(null)
         private set
-    var volume by mutableStateOf(system.volume())
-        private set
+    /** Shown at once when it is changed here; otherwise it follows the TV. */
+    var volume by mutableStateOf(system.sound.value.level)
+        internal set
     val network: NetworkState = system.networkState()
     private var cleaning = false
 
@@ -203,7 +204,7 @@ class PrismPanelState(val launcher: LauncherState, val entry: OverlayEntry) : Ke
             PanelTile.Sound -> leave { system.openSoundSettings() }
             PanelTile.Display -> leave { system.openDisplaySettings() }
             PanelTile.Recents -> leave { launcher.open(Overlay.Switcher) }
-            PanelTile.Search -> leave { if (!system.openSearch()) system.startAssistant() }
+            PanelTile.Search -> leave { launcher.open(Overlay.Search) }
             PanelTile.Wallpaper -> launcher.prism.nextWallpaper()
             PanelTile.Screensaver -> leave { launcher.open(Overlay.Screensaver) }
             PanelTile.Timer -> launcher.sleepTimer.longer()
@@ -382,6 +383,8 @@ private fun on(focus: () -> Float, resting: Color = TvColors.Label, focused: Col
 @Composable
 private fun Tiles(state: PrismPanelState) {
     val timer = state.launcher.sleepTimer
+    val bluetooth by state.launcher.services.system.bluetooth.collectAsState()
+    val sound by state.launcher.services.system.sound.collectAsState()
     val offline = state.network == NetworkState.Offline
     val glyph = when (state.network) {
         NetworkState.Wifi -> Glyphs.Wifi
@@ -389,8 +392,8 @@ private fun Tiles(state: PrismPanelState) {
         NetworkState.Offline -> Glyphs.WifiOff
     }
     Tile(state, PanelTile.Network, glyph, if (state.network == NetworkState.Ethernet) "Ethernet" else "Wi-Fi", if (offline) null else TvColors.Blue)
-    Tile(state, PanelTile.Bluetooth, Glyphs.Bluetooth, "Bluetooth", TvColors.Blue)
-    Tile(state, PanelTile.Sound, Glyphs.Sound, "Sound", Color(0xFFFF5E8A))
+    Tile(state, PanelTile.Bluetooth, Glyphs.of(bluetooth), "Bluetooth", if (bluetooth.connected) TvColors.Blue else null, status = bluetooth.names)
+    Tile(state, PanelTile.Sound, Glyphs.of(sound), if (sound.muted) "Muted" else "Sound", if (sound.muted) null else Color(0xFFFF5E8A))
     Tile(state, PanelTile.Display, Glyphs.Display, "Display", TvColors.Teal)
     Tile(state, PanelTile.Recents, Glyphs.Recents, "Recent Apps", TvColors.Indigo)
     Tile(state, PanelTile.Search, Glyphs.Search, "Search", null)
@@ -403,11 +406,15 @@ private fun Tiles(state: PrismPanelState) {
 }
 
 @Composable
-private fun Tile(state: PrismPanelState, tile: PanelTile, glyph: Glyph, label: String, color: Color?) {
+private fun Tile(
+    state: PrismPanelState, tile: PanelTile, glyph: Glyph, label: String, color: Color?,
+    /** Takes the place of the label, on two lines if it needs them. */
+    status: String? = null,
+) {
     val hop = remember { Moving(0f) }
     val focused = state.focus == tile
     LaunchedEffect(focused) { if (focused) hop.animateTo(0f, Motion.jelly(), initialVelocity = 2.4f) }
-    Surface(state, tile, label) { focus ->
+    Surface(state, tile, listOfNotNull(label, status).joinToString(", ")) { focus ->
         Box(
             Modifier.offset(18.dp, 16.dp).size(60.dp).graphicsLayer {
                 val s = 1f + hop.value
@@ -416,12 +423,17 @@ private fun Tile(state: PrismPanelState, tile: PanelTile, glyph: Glyph, label: S
             }.drawBehind { drawCircle(color ?: lerp(Color(0x29FFFFFF), Color(0xFF3A3A42), focus())) },
             contentAlignment = Alignment.Center,
         ) { GlyphIcon(glyph, 34.dp) }
-        TvText(label, TileStyle, Modifier.align(Alignment.BottomStart).offset(20.dp, (-14).dp).width(150.dp), color = on(focus))
+        if (status == null) TvText(label, TileStyle, Modifier.align(Alignment.BottomStart).offset(20.dp, (-14).dp).width(150.dp), color = on(focus))
+        else Box(Modifier.align(Alignment.BottomStart).offset(18.dp, (-7).dp).size(150.dp, 50.dp), contentAlignment = Alignment.CenterStart) {
+            TvText(status, NameStyle, color = on(focus), maxLines = 2)
+        }
     }
 }
 
 @Composable
 private fun VolumeCard(state: PrismPanelState) {
+    val sound by state.launcher.services.system.sound.collectAsState()
+    LaunchedEffect(sound) { state.volume = sound.level }
     val volume = state.volume
     val level = remember { Moving(volume ?: 0f) }
     LaunchedEffect(volume) { level.animateTo(volume ?: 0f, Motion.reflow()) }
@@ -436,11 +448,11 @@ private fun VolumeCard(state: PrismPanelState) {
             val w = (track.width * level.value.coerceIn(0f, 1f)).coerceAtLeast(track.height)
             if (volume != null) drawRoundRect(lerp(Color(0x52FFFFFF), lerp(accent(), Color.Black, 0.12f), focus()), Offset(inset, inset), Size(w, track.height), round)
         })
-        GlyphIcon(Glyphs.Sound, 38.dp, Modifier.align(Alignment.CenterStart).offset(30.dp), color = on(focus))
+        GlyphIcon(Glyphs.of(sound), 38.dp, Modifier.align(Alignment.CenterStart).offset(30.dp), color = on(focus))
         TvText(
             if (volume == null) "Volume is set on your sound system" else "Volume", TileStyle, Modifier.align(Alignment.CenterStart).offset(84.dp), color = on(focus),
         )
-        if (volume != null) TvText("${(volume * 100).toInt()}%", TileStyle, Modifier.align(Alignment.CenterEnd).offset((-34).dp), color = on(focus))
+        if (volume != null) TvText(if (sound.muted) "Muted" else "${(volume * 100).toInt()}%", TileStyle, Modifier.align(Alignment.CenterEnd).offset((-34).dp), color = on(focus))
     }
 }
 
@@ -505,3 +517,4 @@ private fun MediaButton(state: PrismPanelState, tile: PanelTile, glyph: Glyph, l
 
 private val TimeStyle = TvType.Title1.copy(fontSize = 84.sp, lineHeight = 94.sp, fontWeight = FontWeight.Bold, letterSpacing = (-2).sp)
 private val TileStyle = TvType.Caption2.copy(fontWeight = FontWeight.SemiBold)
+private val NameStyle = TileStyle.copy(fontSize = 19.sp, lineHeight = 23.sp)

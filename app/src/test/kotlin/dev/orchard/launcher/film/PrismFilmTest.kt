@@ -123,7 +123,7 @@ class PrismFilmTest {
         repeat(3) { film.press(TvKey.Right, settle = 200) }
         film.run(300)
         film.still("prism-33-volume")
-        assertEquals(0.7f, film.world.system.loudness!!, 0.01f)
+        assertEquals(0.7f, film.world.system.sound.value.level!!, 0.01f)
     }
 
     @Test fun menuAndRecents() {

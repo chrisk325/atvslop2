@@ -39,7 +39,8 @@ jobs:
           elif [ "$GITHUB_REF_TYPE" = tag ]; then name="${GITHUB_REF_NAME#v}"
           else name="1.0.0-dev.$GITHUB_RUN_NUMBER"; fi
           echo "ORCHARD_VERSION_NAME=$name" >> "$GITHUB_ENV"
-          echo "ORCHARD_VERSION_CODE=$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          # Ahead of every APK that was built by hand, which Android would otherwise refuse to replace.
+          echo "ORCHARD_VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_ENV"
 
       # Optional: add these four repository secrets to sign with your own key.
       - name: Load signing key

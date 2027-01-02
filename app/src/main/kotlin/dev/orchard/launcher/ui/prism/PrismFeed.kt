@@ -14,7 +14,6 @@ import dev.orchard.launcher.design.Moving
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.GridNode
 import dev.orchard.launcher.model.HomeLayout
-import dev.orchard.launcher.model.ShelfAspect
 import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfRowKind
@@ -71,7 +70,14 @@ internal object FeedBuilder {
 
 /** A row on screen. */
 @Stable
-internal class FeedRow(feed: Feed, place: Int, private val scope: CoroutineScope, appearing: Boolean) {
+internal class FeedRow(
+    feed: Feed, place: Int, private val scope: CoroutineScope, appearing: Boolean,
+    /** How much of it can be seen at once, and how wide a card is; in points. */
+    private val view: Float = PrismMetrics.VIEW,
+    /** Even the first cards fade in. */
+    private val cardsAppear: Boolean = false,
+    private val widthOf: (ShelfItem) -> Float = { floor(PrismMetrics.CARD_HEIGHT * it.aspect.ratio) },
+) {
     val key = feed.key
     var feed by mutableStateOf(feed)
         private set
@@ -91,7 +97,7 @@ internal class FeedRow(feed: Feed, place: Int, private val scope: CoroutineScope
 
     val composed: List<CardState> by derivedStateOf {
         val from = scrollTarget - SLACK
-        val to = scrollTarget + PrismMetrics.VIEW + SLACK
+        val to = scrollTarget + view + SLACK
         ghosts + cards.filter { it.right >= from && it.left <= to }
     }
 
@@ -108,7 +114,7 @@ internal class FeedRow(feed: Feed, place: Int, private val scope: CoroutineScope
         index = to.coerceIn(0, (cards.size - 1).coerceAtLeast(0))
         val card = focused ?: return
         // The focused card stands at the left and the row slides along below it, until its end is in view.
-        val most = (cards.last().right - PrismMetrics.VIEW).coerceAtLeast(0f)
+        val most = (cards.last().right - view).coerceAtLeast(0f)
         scrollTarget = card.left.coerceAtMost(most)
         if (scroll.targetValue != scrollTarget) scroll.moveTo(scrollTarget, if (held) Motion.fastPage() else Motion.page(), scope)
     }
@@ -120,8 +126,8 @@ internal class FeedRow(feed: Feed, place: Int, private val scope: CoroutineScope
         val old = cards.associateBy { it.item.id }
         var x = 0f
         val now = next.items.distinctBy { it.id }.map { item ->
-            val width = widthOf(item.aspect)
-            val card = old[item.id]?.also { it.update(item, x, width) } ?: CardState(item, x, width, scope, appearing = !first)
+            val width = widthOf(item)
+            val card = old[item.id]?.also { it.update(item, x, width) } ?: CardState(item, x, width, scope, appearing = cardsAppear || !first)
             x += width + PrismMetrics.CARD_GAP
             card
         }
@@ -141,6 +147,5 @@ internal class FeedRow(feed: Feed, place: Int, private val scope: CoroutineScope
 
     private companion object {
         const val SLACK = 900f
-        fun widthOf(aspect: ShelfAspect) = floor(PrismMetrics.CARD_HEIGHT * aspect.ratio)
     }
 }

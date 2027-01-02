@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         val request = HomeRequest.of(intent) ?: HomeRequest.Home.takeIf { intent.hasCategory(Intent.CATEGORY_HOME) } ?: return
         // Android pauses a window before handing it an intent, so `resumed` is false here even when the user was looking at us.
-        if (request != HomeRequest.Home || !wasAway) handle(request)
+        if (request != HomeRequest.Home || !wasAway) handle(request) else launcher.onHomeFromApp()
     }
 
     private fun handle(request: HomeRequest) {
@@ -80,10 +80,18 @@ class MainActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) learner(event.keyCode)
             return true
         }
-        if (launcher.textInputActive || !keys.dispatch(event)) return super.dispatchKeyEvent(event)
+        if (!typed(event) && (launcher.textInputActive || !keys.dispatch(event))) return super.dispatchKeyEvent(event)
         // Compose would only look at what the button changed after the next frame.
         Snapshot.sendApplyNotifications()
         return true
+    }
+
+    /** Letters and numbers that go into the search instead of being buttons. */
+    private fun typed(event: KeyEvent): Boolean {
+        if (launcher.topOverlay?.overlay != Overlay.Search || event.keyCode == launcher.settings.switcherButton) return false
+        val deletes = event.keyCode == KeyEvent.KEYCODE_DEL
+        if (!deletes && event.unicodeChar < ' '.code) return false
+        return event.action != KeyEvent.ACTION_DOWN || launcher.type(if (deletes) null else event.unicodeChar.toChar().toString())
     }
 
     /**

@@ -1,5 +1,6 @@
 package dev.orchard.launcher.system
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.ActivityManager
@@ -26,14 +27,21 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import dev.orchard.launcher.R
 import dev.orchard.launcher.model.AppInfo
+import dev.orchard.launcher.model.BluetoothState
 import dev.orchard.launcher.model.NetworkState
+import dev.orchard.launcher.model.PLAY_STORE
 import dev.orchard.launcher.model.SettingsStore
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfSource
+import dev.orchard.launcher.model.SoundState
 import dev.orchard.launcher.model.SystemActions
 import dev.orchard.launcher.model.UiSound
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 
-class AndroidSystemActions(private val context: Context, private val shelf: ShelfSource, private val settings: SettingsStore) : SystemActions {
+class AndroidSystemActions(
+    private val context: Context, scope: CoroutineScope, private val shelf: ShelfSource, private val settings: SettingsStore,
+) : SystemActions {
     private val packages = context.packageManager
     private val audio = context.getSystemService(AudioManager::class.java)
     private val activities = context.getSystemService(ActivityManager::class.java)
@@ -41,7 +49,13 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
     private var activity: ComponentActivity? = null
     private var homeRole: ActivityResultLauncher<Intent>? = null
     private var listings: ActivityResultLauncher<String>? = null
+    private var nearby: ActivityResultLauncher<String>? = null
     private var askedAt = 0L
+
+    private val soundWatch = SoundWatch(context, audio)
+    private val bluetoothWatch = BluetoothWatch(context, scope, audio)
+    override val sound: StateFlow<SoundState> get() = soundWatch.state
+    override val bluetooth: StateFlow<BluetoothState> get() = bluetoothWatch.state
 
     @Volatile
     private var network = NetworkState.Offline
@@ -62,6 +76,10 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
             // After two refusals Android stops asking; the switch in App Info is then the only way left.
             if (!granted && answeredWithoutAsking()) appDetails(context.packageName)
         }
+        nearby = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            bluetoothWatch.look()
+            startFirst(SystemScreens.bluetooth)
+        }
     }
 
     fun detach(activity: Activity) {
@@ -69,6 +87,7 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
         this.activity = null
         homeRole = null
         listings = null
+        nearby = null
     }
 
     private fun answeredWithoutAsking() = SystemClock.uptimeMillis() - askedAt < 600
@@ -130,14 +149,34 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
     }
 
     override fun openStore(packageName: String): Boolean = startFirst(SystemScreens.store(packageName))
+    override fun searchStore(words: String): Boolean {
+        HomeKeyService.takeover.userOpened(PLAY_STORE)
+        return SystemScreens.storeSearch(words).any { start(it, dissolve()) } || openPackage(PLAY_STORE)
+    }
+
     override fun openSystemSettings(): Boolean = startFirst(SystemScreens.all)
     override fun openWifiSettings(): Boolean = startFirst(SystemScreens.wifi)
-    override fun openBluetoothSettings(): Boolean = startFirst(SystemScreens.bluetooth)
+
+    /** The first time, Android asks whether the names of other devices than headphones may be shown as well. */
+    override fun openBluetoothSettings(): Boolean {
+        val asked = context.getSharedPreferences("system", Context.MODE_PRIVATE)
+        val prompt = nearby
+        if (prompt != null && bluetoothWatch.mayAsk && !asked.getBoolean(ASKED_NEARBY, false)) {
+            asked.edit().putBoolean(ASKED_NEARBY, true).apply()
+            try {
+                prompt.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Then on to the settings without.
+            }
+        }
+        return startFirst(SystemScreens.bluetooth)
+    }
+
     override fun openSoundSettings(): Boolean = startFirst(SystemScreens.sound)
     override fun openDisplaySettings(): Boolean = startFirst(SystemScreens.display)
     override fun openAccessibilitySettings(): Boolean = startFirst(SystemScreens.accessibility)
     override fun openNotificationAccessSettings(): Boolean = startFirst(SystemScreens.notificationAccess)
-    override fun openSearch(): Boolean = startFirst(SystemScreens.search)
     override fun startAssistant(): Boolean = startFirst(SystemScreens.assistant)
 
     // endregion
@@ -193,17 +232,17 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
     override fun sleep(): Boolean = HomeKeyService.running?.sleep() ?: false
     override fun openPowerMenu(): Boolean = HomeKeyService.running?.powerMenu() ?: false
 
-    override fun volume(): Float? {
-        if (audio.isVolumeFixed) return null
-        val most = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        return if (most <= 0) null else audio.getStreamVolume(AudioManager.STREAM_MUSIC) / most.toFloat()
+    override fun refresh() {
+        soundWatch.look()
+        bluetoothWatch.look()
     }
 
     override fun changeVolume(step: Int): Float? {
         if (audio.isVolumeFixed) return null
         // The panel shows the level itself; Android's own slider would lie on top of it.
         runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (step > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0) }
-        return volume()
+        soundWatch.look()
+        return sound.value.level
     }
 
     private fun memoryInfo() = ActivityManager.MemoryInfo().also(activities::getMemoryInfo)
@@ -256,6 +295,7 @@ class AndroidSystemActions(private val context: Context, private val shelf: Shel
 
     private companion object {
         const val MB = 1024L * 1024L
+        const val ASKED_NEARBY = "asked_nearby_devices"
         const val READ_TV_LISTINGS = "android.permission.READ_TV_LISTINGS"
     }
 }

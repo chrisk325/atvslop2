@@ -1,13 +1,11 @@
 package dev.orchard.launcher.data
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import androidx.core.net.toUri
 import dev.orchard.launcher.data.ShelfBuilder.Companion.itemId
 import dev.orchard.launcher.data.ShelfBuilder.Companion.resumeKey
 import dev.orchard.launcher.data.ShelfBuilder.Companion.watchedAt
@@ -16,6 +14,7 @@ import dev.orchard.launcher.model.ShelfContent
 import dev.orchard.launcher.model.ShelfItem
 import dev.orchard.launcher.model.ShelfSource
 import dev.orchard.launcher.model.SmartTubeState
+import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,7 +31,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
-import java.io.File
 
 /** Continue Watching and channels of every app, from the database Android TV apps publish to. */
 class TvShelfSource(
@@ -123,21 +121,13 @@ class TvShelfSource(
             return
         }
         try {
-            val next = reader.read().copy(youtubePlayers = youtubePlayers())
+            val next = reader.read().copy(youtubePlayers = context.youtubePlayers())
             listings.value = next
             wakeSmartTube(next)
         } catch (e: Exception) {
             // The provider died or was updated mid-read. What we have is still the best guess.
             Log.w("Orchard", "Could not read TV listings", e)
         }
-    }
-
-    /** Apps that claim youtube.com links for themselves; a browser opens any link and names no site. */
-    private fun youtubePlayers(): Set<String> {
-        val link = Intent(Intent.ACTION_VIEW, "https://www.youtube.com/watch?v=aqz-KE-bpKQ".toUri()).addCategory(Intent.CATEGORY_BROWSABLE)
-        return context.packageManager.queryIntentActivities(link, PackageManager.GET_RESOLVED_FILTER or PackageManager.MATCH_ALL)
-            .filter { found -> found.filter?.authoritiesIterator()?.asSequence()?.any { it.host.endsWith("youtube.com") } == true }
-            .mapTo(HashSet()) { it.activityInfo.packageName }
     }
 
     private fun wakeSmartTube(listings: TvListings) {

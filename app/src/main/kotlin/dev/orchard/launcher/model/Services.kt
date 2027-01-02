@@ -1,6 +1,7 @@
 package dev.orchard.launcher.model
 
 import android.app.Activity
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.flow.StateFlow
 
@@ -128,6 +129,9 @@ interface SystemActions {
     /** Shows an app in the TV's app store. */
     fun openStore(packageName: String): Boolean
 
+    /** Shows what the app store has for [words]. */
+    fun searchStore(words: String): Boolean
+
     fun isDefaultLauncher(): Boolean
 
     /** Opens the system's "choose a Home app" prompt, or the closest screen this device has. */
@@ -144,15 +148,17 @@ interface SystemActions {
     fun openBluetoothSettings(): Boolean
     fun openSoundSettings(): Boolean
     fun openDisplaySettings(): Boolean
-    fun openSearch(): Boolean
     fun startAssistant(): Boolean
 
     /** Puts the TV to sleep; false when the accessibility service that allows it is off. */
     fun sleep(): Boolean
     fun openPowerMenu(): Boolean
 
-    /** How loud media is, 0..1, or null when the TV leaves that to something else, such as a receiver. */
-    fun volume(): Float?
+    val sound: StateFlow<SoundState>
+    val bluetooth: StateFlow<BluetoothState>
+
+    /** The launcher is in front again: looks at whatever may have changed meanwhile. */
+    fun refresh()
 
     /** One step louder (+1) or quieter (-1); returns where that leads. */
     fun changeVolume(step: Int): Float?
@@ -199,6 +205,19 @@ interface Optimizer {
     fun resumed()
 }
 
+/** [level] is how loud media is, 0..1, or null when the TV leaves that to something else, such as a receiver. */
+@Immutable
+data class SoundState(val level: Float? = null, val muted: Boolean = false)
+
+/** [devices] are the names of what is connected, headphones and speakers first. The TV's remote is not among them. */
+@Immutable
+data class BluetoothState(val on: Boolean = true, val devices: List<String> = emptyList()) {
+    val connected: Boolean get() = devices.isNotEmpty()
+
+    /** "WH-1000XM4", or null. */
+    val names: String? get() = devices.joinToString(", ").ifEmpty { null }
+}
+
 enum class NetworkState { Offline, Wifi, Ethernet }
 
 enum class UiSound { Move, Select, Edge }
@@ -215,4 +234,5 @@ class LauncherServices(
     val system: SystemActions,
     val weather: WeatherSource,
     val optimizer: Optimizer,
+    val videos: VideoSearch,
 )

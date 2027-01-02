@@ -13,10 +13,12 @@ import dev.orchard.launcher.Overlay
 import dev.orchard.launcher.fake.FakeSettings
 import dev.orchard.launcher.fake.FakeShelf
 import dev.orchard.launcher.fake.FakeWorld
+import dev.orchard.launcher.input.SpareButtons
 import dev.orchard.launcher.model.AppInfo
 import dev.orchard.launcher.model.LauncherSettings
 import dev.orchard.launcher.model.ShelfItem
-import dev.orchard.launcher.input.SpareButtons
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -133,7 +135,7 @@ class SystemIntegrationTest {
     }
 
     @Test fun `apps open the way a TV launcher opens them`() {
-        val system = AndroidSystemActions(app, FakeShelf(), FakeSettings(LauncherSettings()))
+        val system = AndroidSystemActions(app, CoroutineScope(Dispatchers.Main), FakeShelf(), FakeSettings(LauncherSettings()))
         install("com.tv", "com.tv.Leanback", Intent.CATEGORY_LEANBACK_LAUNCHER)
         install("com.phone", "com.phone.Main", Intent.CATEGORY_LAUNCHER)
         val art = FakeWorld.catalogue.first().art
@@ -152,9 +154,18 @@ class SystemIntegrationTest {
         HomeKeyService.takeover.returned()
     }
 
+    @Test fun `the Play Store is asked for what was typed`() {
+        val system = AndroidSystemActions(app, CoroutineScope(Dispatchers.Main), FakeShelf(), FakeSettings(LauncherSettings()))
+        assertTrue(system.searchStore("rock & roll"))
+        val intent = shadowOf(app).nextStartedActivity
+        assertEquals("rock & roll", intent.data?.getQueryParameter("q"))
+        assertEquals("com.android.vending", intent.`package`)
+        HomeKeyService.takeover.returned()
+    }
+
     @Test fun `a missing app is reported instead of crashing`() {
         shadowOf(app).checkActivities(true)
-        val system = AndroidSystemActions(app, FakeShelf(), FakeSettings(LauncherSettings()))
+        val system = AndroidSystemActions(app, CoroutineScope(Dispatchers.Main), FakeShelf(), FakeSettings(LauncherSettings()))
         assertFalse(system.launchApp(AppInfo("com.gone/.Main", "com.gone", "Gone", FakeWorld.catalogue.first().art, removable = true)))
         assertFalse(system.openShelfItem(ShelfItem("1", "com.gone", "Title"), null))
         assertFalse(system.sleep())
